@@ -439,8 +439,16 @@ async function restoreDraft() {
   sessionStorage.removeItem("memo_draft");
   try {
     const d = JSON.parse(raw);
-    const m = memos.find((x) => x.id === d.id);
-    if (!m) return;
+    let m = memos.find((x) => x.id === d.id);
+    if (!m) {
+      // 초안의 메모가 그사이 지워졌으면(빈 메모 정리 등) 초안 내용을 새 메모로 살린다
+      const n = await rpc("memo_create", { p_token: token, p_folder_id: null });
+      m = await rpc("memo_save", { p_token: token, p_id: n.id, p_title: d.title, p_content: d.content });
+      memos.unshift(m);
+      showEditor(m);
+      toast("저장하지 못했던 내용을 새 메모로 살렸습니다.");
+      return;
+    }
     showEditor(m);
     $("title").value = d.title;
     setContent(d.content);
@@ -813,6 +821,8 @@ async function moveFolder(id, parentId) {
 }
 
 async function moveMemos(ids, folderId) {
+  // 열린 메모의 저장이 끝난 뒤 옮긴다 (늦게 온 저장 응답이 옛 폴더로 되돌리지 않게)
+  if (current && ids.includes(current.id)) await flush();
   ids = ids.filter((id) => { const m = memos.find((x) => x.id === id); return m && (m.folder_id || null) !== folderId; });
   if (!ids.length) return;
   try {
@@ -1058,6 +1068,12 @@ $("picker").addEventListener("mousedown", (e) => { if (e.target === $("picker"))
 $("move").addEventListener("click", () => { $("menu").hidden = true; if (current && !current.deleted_at) openPicker([current.id]); });
 
 async function setView(v) {
+  if (sameView(view, v)) {   // 지금 보는 곳을 다시 누름: 떠나는 게 아니므로 빈 메모도 그대로 둔다
+    selected.clear();
+    $("search").value = "";
+    render();
+    return;
+  }
   if (!(await leave())) return;
   view = v;
   selected.clear();
@@ -1215,6 +1231,12 @@ async function discardIfEmpty() {
   if (!m || m.deleted_at || !isEmptyMemo({ title: $("title").value, content: getContent() })) return true;
   try {
     if (await rpc("memo_discard_empty", { p_token: token, p_id: m.id })) {
+      if (current === m && !isEmptyMemo({ title: $("title").value, content: getContent() })) {
+        // 지우는 사이에 글자를 쳤다: 저장하면 '다른 곳에서 지워짐' 복구가 새 메모로 살린다. 이동은 멈춘다.
+        dirty = true;
+        await flush();
+        return false;
+      }
       memos = memos.filter((x) => x !== m);
       selected.delete(m.id);
       showEditor(null);

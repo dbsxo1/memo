@@ -782,3 +782,66 @@ test("a key event during IME composition is not converted", async () => {
   assert.equal(await page.locator(`${editorBody} li`).count(), 0);
   await page.context().close();
 });
+
+/* ---------- 최종 검토 수정 ---------- */
+test("a draft whose memo was cleaned up is saved as a new memo", async () => {
+  const draft = { id: "00000000-0000-4000-8000-000000000001", title: "[TEST] 살린 초안", content: "초안 내용" };
+  const page = await openApp({ route: (p) => p.addInitScript((d) => sessionStorage.setItem("memo_draft", d), JSON.stringify(draft)) });
+  const m = await until(async () => (await rpc("memo_list", T)).find((x) => x.title === draft.title && x.content === draft.content));
+  assert.ok(m);
+  created.push(m.id);
+  assert.equal(await page.inputValue("#title"), draft.title);
+  await page.context().close();
+});
+
+test("clicking the current view keeps an open empty memo", async () => {
+  const page = await openApp();
+  await page.click("#new");
+  await page.waitForSelector("#doc:not([hidden])");
+  const id = await page.evaluate(() => window.__memo.currentId());
+  created.push(id);
+  await page.click('#nav [data-view="all"]');
+  await sleep(800);
+  assert.equal(await page.evaluate(() => window.__memo.currentId()), id);
+  assert.ok(await getMemo(id));
+  await page.context().close();
+});
+
+test("text typed while an empty memo is being discarded is kept", async () => {
+  const page = await openApp({ route: (p) => p.route("**/rpc/memo_discard_empty", async (r) => { const res = await r.fetch(); await sleep(1500); await r.fulfill({ response: res }); }) });
+  await page.click("#new");
+  await page.waitForSelector("#doc:not([hidden])");
+  await page.keyboard.press("Control+Alt+n");
+  await sleep(300);                         // 비우기 요청은 이미 서버에서 처리됨 (응답만 늦음)
+  await page.keyboard.insertText("[TEST] 늦은 글자");
+  const m = await until(async () => (await rpc("memo_list", T)).find((x) => x.title === "[TEST] 늦은 글자"), 8000);
+  assert.ok(m);
+  created.push(m.id);
+  assert.equal(await page.inputValue("#title"), "[TEST] 늦은 글자");
+  await sleep(1500);
+  assert.equal((await rpc("memo_list", T)).filter((x) => x.title === "[TEST] 늦은 글자").length, 1);
+  await page.context().close();
+});
+
+test("moving the open memo while its save is in flight keeps the new folder", async () => {
+  const f = await mkFolder("[TEST] 저장중이동");
+  const a = await makeMemo("[TEST] 저장중 메모", "처음");
+  const page = await openApp({ route: (p) => p.route("**/rpc/memo_save", async (r) => { const res = await r.fetch(); await sleep(1500); await r.fulfill({ response: res }); }) });
+  await page.click(li(a.id));
+  await page.click(editorBody);
+  await page.keyboard.press("End");
+  await page.keyboard.insertText(" 추가");
+  await sleep(1000);                       // 자동 저장 요청이 나간 뒤 (응답은 늦게 옴)
+  await page.click("#more");
+  await page.click("#move");
+  await page.click(`#picker [data-folder="${f.id}"]`);
+  await sleep(3000);
+  await page.click("#more");
+  await page.click("#move");
+  assert.equal(await page.getAttribute(`#picker [data-folder="${f.id}"]`, "class"), "here");
+  await page.keyboard.press("Escape");
+  const m = await getMemo(a.id);
+  assert.equal(m.folder_id, f.id);
+  assert.equal(m.content, "처음 추가");
+  await page.context().close();
+});
