@@ -5,68 +5,189 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>메모</title>
+<!-- 편집기 파일은 화면을 막지 않게 받고, 비밀번호를 치는 동안 미리 불러온다 -->
+<link rel="stylesheet" href="https://uicdn.toast.com/editor/3.2.3/toastui-editor.min.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://uicdn.toast.com/editor/3.2.3/theme/toastui-editor-dark.min.css" media="print" onload="this.media='all'">
+<script>
+  window.__editorReady = new Promise((resolve) => {
+    const CDN = "https://uicdn.toast.com/editor/3.2.3/";
+    const load = (src) => new Promise((ok, fail) => {
+      const s = document.createElement("script");
+      s.src = CDN + src; s.onload = ok; s.onerror = fail;
+      document.head.appendChild(s);
+    });
+    const timer = setTimeout(() => resolve(false), 8000);
+    load("toastui-editor-all.min.js")
+      .then(() => load("i18n/ko-kr.min.js").catch(() => {}))
+      .then(() => { clearTimeout(timer); resolve(!!(window.toastui && window.toastui.Editor)); })
+      .catch(() => { clearTimeout(timer); resolve(false); });
+  });
+</script>
 <style>
   :root {
-    --bg: #faf9f7; --panel: #ffffff; --line: #e7e4df; --text: #222; --muted: #8a857d;
-    --accent: #2f6f5e; --accent-soft: #e6f0ec; --danger: #b4443a;
+    --bg: #ffffff; --side: #f7f7f5; --line: #ececea; --line-strong: #dcdcd8;
+    --text: #1f1f1e; --text-2: #4a4a47; --muted: #8f8f8a;
+    --hover: rgba(15, 15, 10, .045); --active: rgba(79, 91, 213, .10);
+    --accent: #4f5bd5; --accent-text: #fff; --danger: #d0453a; --warn-bg: #fff6e5; --warn-text: #8a5a00;
+    --shadow: 0 8px 28px rgba(0,0,0,.10), 0 1px 3px rgba(0,0,0,.06);
+    --radius: 8px;
+    --font: "Pretendard", "Pretendard Variable", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", sans-serif;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #18191a; --panel: #212224; --line: #333538; --text: #e8e6e3; --muted: #8d8a85;
-            --accent: #6fbf9f; --accent-soft: #233a32; --danger: #e0766c; }
+    :root {
+      --bg: #191919; --side: #202020; --line: #2c2c2c; --line-strong: #3a3a3a;
+      --text: #e8e8e6; --text-2: #c2c2bf; --muted: #85857f;
+      --hover: rgba(255,255,255,.055); --active: rgba(139,147,255,.16);
+      --accent: #8b93ff; --accent-text: #15162b; --danger: #f07167; --warn-bg: #3a2f17; --warn-text: #f2c66d;
+      --shadow: 0 8px 28px rgba(0,0,0,.5), 0 1px 3px rgba(0,0,0,.4);
+    }
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
-  body { font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", sans-serif;
-         background: var(--bg); color: var(--text); }
-  button { font: inherit; cursor: pointer; }
+  body { font-family: var(--font); background: var(--bg); color: var(--text); font-size: 14px;
+         -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; }
+  input, textarea { font: inherit; color: inherit; }
   [hidden] { display: none !important; }
+  kbd { font-family: inherit; font-size: 11px; color: var(--muted); border: 1px solid var(--line-strong);
+        border-radius: 4px; padding: 0 4px; line-height: 16px; background: var(--bg); }
+  svg { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8;
+        stroke-linecap: round; stroke-linejoin: round; }
 
-  /* 로그인 */
-  #lock { height: 100%; display: flex; align-items: center; justify-content: center; padding: 24px; }
-  #lock form { width: 100%; max-width: 320px; display: flex; flex-direction: column; gap: 12px; }
-  #lock h1 { font-size: 20px; margin: 0 0 4px; font-weight: 600; }
-  #lock input { padding: 12px 14px; font-size: 16px; border: 1px solid var(--line); border-radius: 10px;
-                background: var(--panel); color: var(--text); outline: none; }
-  #lock input:focus { border-color: var(--accent); }
-  #lock button { padding: 12px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 600; }
-  #lock button:disabled { opacity: .6; }
-  #lock-msg { min-height: 20px; font-size: 14px; color: var(--danger); margin: 0; }
+  /* ---------- 잠금 화면 ---------- */
+  #lock { height: 100%; display: grid; place-items: center; padding: 24px; background: var(--side); }
+  #lock form { width: 100%; max-width: 340px; background: var(--bg); border: 1px solid var(--line);
+               border-radius: 14px; padding: 32px 28px 24px; box-shadow: var(--shadow); }
+  .lock-icon { width: 40px; height: 40px; border-radius: 10px; background: var(--active); color: var(--accent);
+               display: grid; place-items: center; margin-bottom: 16px; }
+  .lock-icon svg { width: 20px; height: 20px; }
+  #lock h1 { font-size: 18px; font-weight: 650; margin: 0 0 4px; letter-spacing: -.01em; }
+  #lock .sub { color: var(--muted); margin: 0 0 20px; font-size: 13px; }
+  #pw { width: 100%; padding: 10px 12px; font-size: 15px; border: 1px solid var(--line-strong);
+        border-radius: var(--radius); background: var(--bg); outline: none; transition: border-color .15s, box-shadow .15s; }
+  #pw:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--active); }
+  #pw-btn { width: 100%; margin-top: 10px; padding: 10px; border-radius: var(--radius); background: var(--accent);
+            color: var(--accent-text); font-weight: 600; transition: opacity .15s; }
+  #pw-btn:disabled { opacity: .6; cursor: default; }
+  #lock-msg { min-height: 18px; margin: 12px 0 0; font-size: 13px; color: var(--danger); }
 
-  /* 앱 */
-  #app { height: 100%; display: grid; grid-template-columns: 280px 1fr; }
-  aside { border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
-  .side-top { display: flex; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
-  .side-top input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
-                    background: var(--bg); color: var(--text); font-size: 14px; outline: none; }
-  .btn { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font-size: 14px; }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  .btn.danger { color: var(--danger); }
-  #list { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1; }
-  #list li { padding: 10px 12px; border-radius: 8px; cursor: pointer; }
-  #list li:hover { background: var(--bg); }
-  #list li.active { background: var(--accent-soft); }
-  #list .t { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #list .s { font-size: 12px; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #list .empty { color: var(--muted); font-size: 14px; cursor: default; }
-  .side-bottom { padding: 10px 12px; border-top: 1px solid var(--line); }
+  /* ---------- 앱 틀 ---------- */
+  #app { height: 100%; display: grid; grid-template-columns: 236px 300px minmax(0, 1fr); }
 
+  /* 사이드바 */
+  #side { background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column;
+          min-height: 0; padding: 10px 8px; gap: 2px; }
+  .brand { display: flex; align-items: center; gap: 8px; padding: 6px 8px 10px; font-weight: 650; font-size: 14px; }
+  .brand .dot { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); color: var(--accent-text);
+                display: grid; place-items: center; font-size: 12px; }
+  .search-box { position: relative; margin: 0 0 4px; }
+  .search-box svg { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+  .search-box kbd { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); }
+  #search { width: 100%; padding: 6px 44px 6px 30px; border: 1px solid var(--line); border-radius: var(--radius);
+            background: var(--bg); outline: none; font-size: 13px; }
+  #search:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--active); }
+  #search::-webkit-search-cancel-button { display: none; }
+  .nav-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 8px; border-radius: 6px;
+              color: var(--text-2); text-align: left; font-size: 13.5px; }
+  .nav-item:hover { background: var(--hover); }
+  .nav-item.active { background: var(--active); color: var(--text); font-weight: 600; }
+  .nav-item .count { margin-left: auto; color: var(--muted); font-size: 12px; font-weight: 400; }
+  .nav-item kbd { margin-left: auto; }
+  .nav-item .hash { width: 16px; text-align: center; color: var(--muted); font-weight: 600; }
+  #new { color: var(--text); font-weight: 600; }
+  #new svg { color: var(--accent); }
+  .nav-label { font-size: 11.5px; color: var(--muted); padding: 14px 8px 4px; font-weight: 600; letter-spacing: .02em; }
+  #nav { display: flex; flex-direction: column; gap: 1px; overflow-y: auto; min-height: 0; flex: 1; }
+  .side-bottom { border-top: 1px solid var(--line); padding-top: 6px; display: flex; flex-direction: column; gap: 1px; }
+
+  /* 메모 목록 */
+  #listpane { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+  .list-head { display: flex; align-items: baseline; gap: 8px; padding: 16px 16px 10px; }
+  #view-title { font-size: 15px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
+  #view-count { color: var(--muted); font-size: 12px; }
+  #list { list-style: none; margin: 0; padding: 0 8px 12px; overflow-y: auto; flex: 1; }
+  #list li { padding: 10px 10px; border-radius: var(--radius); cursor: pointer; margin-bottom: 1px; }
+  #list li:hover { background: var(--hover); }
+  #list li.active { background: var(--active); }
+  #list .row1 { display: flex; align-items: center; gap: 6px; }
+  #list .t { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  #list .t.untitled { color: var(--muted); font-weight: 500; }
+  #list .pin { color: var(--accent); width: 13px; height: 13px; }
+  #list .s { color: var(--muted); font-size: 12.5px; margin-top: 3px; line-height: 1.45;
+             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #list .meta { display: flex; gap: 6px; margin-top: 5px; font-size: 11.5px; color: var(--muted); flex-wrap: wrap; }
+  #list .tag { color: var(--accent); }
+  #list .empty { color: var(--muted); cursor: default; text-align: center; padding: 40px 10px; }
+  #list .empty:hover { background: none; }
+
+  /* 편집 영역 */
   main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-  .bar { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  .bar { display: flex; align-items: center; gap: 4px; padding: 8px 12px 8px 20px; min-height: 46px; }
+  #status { flex: 1; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .icon-btn { width: 30px; height: 30px; border-radius: 6px; display: grid; place-items: center; color: var(--text-2); }
+  .icon-btn:hover { background: var(--hover); }
+  #pin.on { color: var(--accent); }
+  #pin.on svg { fill: currentColor; }
   #back { display: none; }
-  #status { flex: 1; font-size: 13px; color: var(--muted); }
-  #title { border: 0; outline: none; background: transparent; color: var(--text); font-size: 24px; font-weight: 700;
-           padding: 20px 24px 8px; font-family: inherit; }
-  #content { flex: 1; border: 0; outline: none; resize: none; background: transparent; color: var(--text);
-             font-size: 16px; line-height: 1.7; padding: 8px 24px 40px; font-family: inherit; }
-  #blank { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+  .menu-wrap { position: relative; }
+  #menu { position: absolute; right: 0; top: 34px; z-index: 20; min-width: 170px; background: var(--bg);
+          border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 4px; }
+  #menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border-radius: 6px; text-align: left; }
+  #menu button:hover { background: var(--hover); }
+  #menu .danger { color: var(--danger); }
+  #blank { flex: 1; display: grid; place-items: center; color: var(--muted); text-align: center; line-height: 1.8; }
+  #blank b { display: block; color: var(--text-2); font-size: 15px; margin-bottom: 4px; }
+  #doc { flex: 1; display: flex; flex-direction: column; min-height: 0; width: 100%; max-width: 860px; margin: 0 auto; }
+  #title { border: 0; outline: none; background: transparent; font-size: 30px; font-weight: 700; letter-spacing: -.02em;
+           padding: 18px 48px 6px; width: 100%; }
+  #title::placeholder { color: var(--line-strong); }
+  #notice, #trash-banner { margin: 6px 48px; padding: 9px 12px; border-radius: var(--radius); background: var(--warn-bg);
+            color: var(--warn-text); font-size: 13px; display: flex; align-items: center; gap: 10px; }
+  #trash-banner button { margin-left: auto; font-weight: 600; text-decoration: underline; }
+  #editor { flex: 1; min-height: 0; }
+  #fallback { flex: 1; border: 0; outline: none; resize: none; background: transparent; padding: 10px 48px 60px;
+              font-size: 15.5px; line-height: 1.75; }
+  #trash-view { flex: 1; overflow-y: auto; padding: 10px 48px 60px; white-space: pre-wrap; line-height: 1.75;
+                font-size: 15.5px; color: var(--text-2); }
 
+  /* Toast UI 편집기를 앱 디자인에 맞춤 */
+  #editor .toastui-editor-defaultUI { border: 0; font-family: var(--font); }
+  #editor .toastui-editor-defaultUI-toolbar { background: transparent; border: 0; padding: 0 44px; }
+  #editor .toastui-editor-toolbar-icons { border-color: transparent; border-radius: 6px; background-color: transparent; }
+  #editor .toastui-editor-toolbar-icons:not(:disabled):hover { background-color: var(--hover); border-color: transparent; }
+  #editor .toastui-editor-toolbar-divider { background: var(--line); }
+  #editor .toastui-editor-main { border-top: 1px solid transparent; }
+  #editor .toastui-editor-contents { font-family: var(--font); font-size: 15.5px; line-height: 1.75; color: var(--text); }
+  #editor .toastui-editor-ww-container { background: transparent; }
+  #editor .toastui-editor-contents p { margin: 2px 0; }
+  #editor .toastui-editor-contents h1, #editor .toastui-editor-contents h2 { border-bottom: 0; }
+  #editor .ProseMirror { padding: 10px 48px 80px; }
+  #editor .toastui-editor-dark .toastui-editor-contents { color: var(--text); }
+  #editor .toastui-editor-dark.toastui-editor-defaultUI, #editor .toastui-editor-dark .toastui-editor-ww-container { background: transparent; }
+  #editor .toastui-editor-contents .task-list-item::before { border-radius: 4px; }
+
+  /* ---------- 모바일 ---------- */
   @media (max-width: 720px) {
-    #app { grid-template-columns: 1fr; }
-    #app.editing aside { display: none; }
-    #app:not(.editing) main { display: none; }
-    #back { display: inline-block; }
-    #title { padding: 16px 16px 6px; font-size: 21px; }
-    #content { padding: 6px 16px 40px; }
+    #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    #side, #listpane { min-width: 0; }
+    #side { border-right: 0; border-bottom: 1px solid var(--line); padding: 8px; }
+    #nav { flex-direction: row; overflow-x: auto; flex: none; gap: 4px; }
+    #nav .nav-label { display: none; }
+    #nav .nav-item { width: auto; white-space: nowrap; }
+    .nav-item kbd, .search-box kbd { display: none; }
+    .side-bottom { flex-direction: row; border-top: 0; padding-top: 0; }
+    .side-bottom .nav-item { width: auto; }
+    main { display: none; }
+    #app.editing #side, #app.editing #listpane { display: none; }
+    #app.editing { grid-template-rows: minmax(0, 1fr); }
+    #app.editing main { display: flex; }
+    #back { display: grid; }
+    .bar { padding-left: 8px; }
+    #title { padding: 12px 18px 6px; font-size: 24px; }
+    #notice, #trash-banner { margin: 6px 18px; }
+    #fallback, #trash-view { padding: 8px 18px 60px; }
+    #editor .ProseMirror { padding: 8px 18px 80px; }
+    #editor .toastui-editor-defaultUI-toolbar { padding: 0 14px; }
   }
 </style>
 </head>
@@ -74,7 +195,9 @@
 
 <section id="lock">
   <form id="lock-form" autocomplete="off">
+    <div class="lock-icon"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
     <h1>메모</h1>
+    <p class="sub">비밀번호를 입력하면 열립니다</p>
     <input id="pw" type="password" placeholder="비밀번호" autofocus>
     <button id="pw-btn" type="submit">열기</button>
     <p id="lock-msg"></p>
@@ -82,48 +205,85 @@
 </section>
 
 <div id="app" hidden>
-  <aside>
-    <div class="side-top">
-      <input id="search" type="search" placeholder="검색">
-      <button id="new" class="btn primary">새 메모</button>
+  <aside id="side">
+    <div class="brand"><span class="dot">M</span>메모</div>
+    <div class="search-box">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="search" type="search" placeholder="검색" autocomplete="off">
+      <kbd>Ctrl K</kbd>
     </div>
-    <ul id="list"></ul>
-    <div class="side-bottom"><button id="logout" class="btn">잠그기</button></div>
+    <button id="new" class="nav-item" title="새 메모 (Ctrl+Alt+N)">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>새 메모<kbd>Ctrl Alt N</kbd>
+    </button>
+    <nav id="nav"></nav>
+    <div class="side-bottom">
+      <button id="export" class="nav-item"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>내보내기</button>
+      <button id="logout" class="nav-item"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>잠그기</button>
+    </div>
   </aside>
+
+  <section id="listpane">
+    <div class="list-head"><h2 id="view-title">전체 메모</h2><span id="view-count"></span></div>
+    <ul id="list"></ul>
+  </section>
+
   <main>
     <div class="bar">
-      <button id="back" class="btn">← 목록</button>
+      <button id="back" class="icon-btn" title="목록"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
       <span id="status"></span>
-      <button id="del" class="btn danger" hidden>삭제</button>
+      <button id="pin" class="icon-btn" title="고정" hidden><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z"/></svg></button>
+      <div class="menu-wrap">
+        <button id="more" class="icon-btn" title="더보기" hidden><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
+        <div id="menu" hidden>
+          <button id="del" class="danger"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>휴지통으로 이동</button>
+          <button id="restore"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.3M4 4v5h5"/></svg>되살리기</button>
+          <button id="purge" class="danger"><svg viewBox="0 0 24 24"><path d="M4 7h16M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>영구 삭제</button>
+        </div>
+      </div>
     </div>
-    <div id="blank">메모를 고르거나 새로 만드세요</div>
-    <input id="title" placeholder="제목" hidden>
-    <textarea id="content" placeholder="내용을 입력하세요" hidden></textarea>
+    <div id="blank"><div><b>메모를 고르거나 새로 만드세요</b>Ctrl+Alt+N 새 메모 · Ctrl+K 검색</div></div>
+    <div id="doc" hidden>
+      <input id="title" placeholder="제목 없음" autocomplete="off">
+      <div id="notice" hidden>서식 편집기를 불러오지 못했습니다. 일반 글상자로 편집합니다.</div>
+      <div id="trash-banner" hidden>휴지통에 있는 메모입니다. 30일 뒤 자동으로 지워집니다.<button id="restore2">되살리기</button></div>
+      <div id="editor"></div>
+      <textarea id="fallback" placeholder="내용을 입력하세요" hidden></textarea>
+      <div id="trash-view" hidden></div>
+    </div>
   </main>
 </div>
 
-<script>
+<script type="module">
+import { extractTags, plainToMarkdown, filterMemos, tagCounts, buildExport, exportFileName } from "./memo-lib.js";
+
 const API = "https://njijkdnpnowcgjbnvdmy.supabase.co/rest/v1/rpc/";
 const KEY = "sb_publishable_hPmG8JdvpcTTJQT5827xCg_2MuGSroE";
 const $ = (id) => document.getElementById(id);
 
 let token = sessionStorage.getItem("memo_token");
 let memos = [];
-let current = null;      // 현재 열린 메모 (서버에 저장된 값)
+let view = "all";            // 'all' | 'pinned' | 'trash' | { tag }
+let current = null;          // 열린 메모 (서버 값)
+let baseline = null;         // 열었을 때/마지막 저장 때의 { title, content }
 let dirty = false;
+let loading = false;
 let saveTimer = null;
 let saving = Promise.resolve();
+let editor = null;
+let editorTried = false;
 
+/* ---------- 서버 ---------- */
 async function rpc(name, body) {
   const res = await fetch(API + name, {
     method: "POST",
-    headers: { "apikey": KEY, "Content-Type": "application/json" },
+    headers: { apikey: KEY, "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  const data = res.status === 204 ? null : await res.json();
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
   if (!res.ok) {
-    const err = new Error(data && data.message || "error");
-    if (data && data.message === "unauthorized") lock("다시 로그인해 주세요.");
+    const err = new Error((data && data.message) || "error");
+    if (err.message === "unauthorized") lock("다시 로그인해 주세요.");
     throw err;
   }
   return data;
@@ -154,7 +314,8 @@ $("lock-form").addEventListener("submit", async (e) => {
 function lock(msg) {
   token = null;
   sessionStorage.removeItem("memo_token");
-  memos = []; current = null; dirty = false;
+  clearTimeout(saveTimer);
+  memos = []; current = null; baseline = null; dirty = false;
   $("app").hidden = true;
   $("lock").hidden = false;
   $("lock-msg").textContent = msg || "";
@@ -169,128 +330,336 @@ $("logout").addEventListener("click", async () => {
 });
 
 async function openApp() {
-  memos = await rpc("memo_list", { p_token: token });
+  const [list] = await Promise.all([rpc("memo_list", { p_token: token }), setupEditor()]);
+  memos = list;
   $("lock").hidden = true;
   $("app").hidden = false;
-  renderList();
+  render();
   showEditor(null);
+  await restoreDraft();
+}
+
+// 토큰이 만료돼 저장하지 못한 내용이 있으면 다시 로그인한 뒤 되살려 저장한다
+async function restoreDraft() {
+  const raw = sessionStorage.getItem("memo_draft");
+  if (!raw) return;
+  sessionStorage.removeItem("memo_draft");
+  try {
+    const d = JSON.parse(raw);
+    const m = memos.find((x) => x.id === d.id);
+    if (!m) return;
+    showEditor(m);
+    $("title").value = d.title;
+    setContent(d.content);
+    dirty = true;
+    await flush();
+  } catch {}
+}
+
+/* ---------- 편집기 ---------- */
+async function setupEditor() {
+  if (editorTried) return;
+  editorTried = true;
+  const ok = await window.__editorReady;
+  if (!ok) { $("notice").hidden = false; return; }
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  editor = new toastui.Editor({
+    el: $("editor"),
+    height: "100%",
+    initialEditType: "wysiwyg",
+    hideModeSwitch: true,
+    language: "ko-KR",
+    usageStatistics: false,
+    theme: dark ? "dark" : "light",
+    placeholder: "내용을 입력하세요",
+    toolbarItems: [["heading", "bold", "italic", "strike"], ["ul", "ol", "task", "quote"], ["link", "code", "codeblock"]],
+    events: { change: () => { if (!loading) onEdit(); } },
+  });
+  window.__memo.editor = editor;
+}
+
+function getContent() { return editor ? editor.getMarkdown() : $("fallback").value; }
+function setContent(md) {
+  loading = true;
+  if (editor) editor.setMarkdown(md, false); else $("fallback").value = md;
+  loading = false;
 }
 
 /* ---------- 목록 ---------- */
+const sameView = (a, b) => (typeof a === "object" && typeof b === "object") ? a.tag === b.tag : a === b;
+function viewName(v) {
+  if (typeof v === "object") return "#" + v.tag;
+  return { all: "전체 메모", pinned: "고정한 메모", trash: "휴지통" }[v];
+}
 function preview(m) {
-  return (m.content || "").replace(/\s+/g, " ").trim().slice(0, 80) || "내용 없음";
+  return (m.content || "")
+    .replace(/^\s*```.*$/gm, "")
+    .replace(/^\s*(#{1,6}\s|>\s?|[*+-]\s(\[[ xX]\]\s)?|\d+\.\s)/gm, "")
+    .replace(/[*_~`]/g, "")
+    .replace(/\s+/g, " ").trim().slice(0, 120) || "내용 없음";
 }
 function fmt(ts) {
   const d = new Date(ts), now = new Date();
-  return d.toDateString() === now.toDateString()
-    ? d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })
-    : d.toLocaleDateString("ko-KR", { month: "short", day: "numeric" });
+  if (d.toDateString() === now.toDateString())
+    return d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleDateString("ko-KR", d.getFullYear() === now.getFullYear()
+    ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" });
 }
-function renderList() {
-  const q = $("search").value.trim().toLowerCase();
+const svgPin = '<svg class="pin" viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z" fill="currentColor"/></svg>';
+
+function navItem(label, v, count, icon) {
+  const b = document.createElement("button");
+  b.className = "nav-item" + (sameView(view, v) ? " active" : "");
+  b.dataset.view = typeof v === "object" ? "tag:" + v.tag : v;
+  b.innerHTML = icon;
+  b.append(label);
+  if (count != null) { const c = document.createElement("span"); c.className = "count"; c.textContent = count; b.append(c); }
+  b.addEventListener("click", () => setView(v));
+  return b;
+}
+
+function render() {
+  const live = memos.filter((m) => !m.deleted_at);
+  const nav = $("nav");
+  nav.innerHTML = "";
+  nav.append(
+    navItem("전체 메모", "all", live.length, '<svg viewBox="0 0 24 24"><path d="M5 4h10l4 4v12H5z"/><path d="M9 12h6M9 16h6"/></svg>'),
+    navItem("고정", "pinned", live.filter((m) => m.pinned).length, '<svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z"/></svg>'),
+  );
+  const tags = tagCounts(memos);
+  if (tags.length) {
+    const l = document.createElement("div"); l.className = "nav-label"; l.textContent = "태그"; nav.append(l);
+    for (const [t, n] of tags) nav.append(navItem(t, { tag: t }, n, '<span class="hash">#</span>'));
+  }
+  const sp = document.createElement("div"); sp.className = "nav-label"; nav.append(sp);
+  nav.append(navItem("휴지통", "trash", memos.length - live.length,
+    '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>'));
+
+  const q = $("search").value;
+  const shown = filterMemos(memos, { view, query: q });
+  $("view-title").textContent = q.trim() ? `"${q.trim()}" 검색` : viewName(view);
+  $("view-count").textContent = shown.length ? shown.length + "개" : "";
   const list = $("list");
   list.innerHTML = "";
-  const shown = memos.filter(m => !q || (m.title + " " + m.content).toLowerCase().includes(q));
   if (!shown.length) {
     const li = document.createElement("li");
     li.className = "empty";
-    li.textContent = q ? "검색 결과가 없습니다" : "아직 메모가 없습니다";
-    list.appendChild(li);
+    li.textContent = q.trim() ? "검색 결과가 없습니다" : view === "trash" ? "휴지통이 비어 있습니다" : "메모가 없습니다";
+    list.append(li);
     return;
   }
   for (const m of shown) {
     const li = document.createElement("li");
+    li.dataset.id = m.id;
     if (current && current.id === m.id) li.className = "active";
-    const t = document.createElement("div"); t.className = "t"; t.textContent = m.title || "제목 없음";
-    const s = document.createElement("div"); s.className = "s"; s.textContent = fmt(m.updated_at) + " · " + preview(m);
-    li.append(t, s);
+    const row = document.createElement("div"); row.className = "row1";
+    const t = document.createElement("div"); t.className = "t" + (m.title ? "" : " untitled"); t.textContent = m.title || "제목 없음";
+    row.append(t);
+    if (m.pinned && !m.deleted_at) row.insertAdjacentHTML("beforeend", svgPin);
+    const s = document.createElement("div"); s.className = "s"; s.textContent = preview(m);
+    const meta = document.createElement("div"); meta.className = "meta";
+    const time = document.createElement("span"); time.textContent = fmt(m.deleted_at || m.updated_at); meta.append(time);
+    for (const tg of extractTags(m.content).slice(0, 3)) {
+      const sp2 = document.createElement("span"); sp2.className = "tag"; sp2.textContent = "#" + tg; meta.append(sp2);
+    }
+    li.append(row, s, meta);
     li.addEventListener("click", () => select(m.id));
-    list.appendChild(li);
+    list.append(li);
   }
 }
-$("search").addEventListener("input", renderList);
+
+async function setView(v) {
+  await flush();
+  view = v;
+  $("search").value = "";
+  if (current && !filterMemos(memos, { view }).some((m) => m.id === current.id)) showEditor(null);
+  render();
+}
+$("search").addEventListener("input", render);
+$("search").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { $("search").value = ""; render(); $("search").blur(); }
+  if (e.key === "Enter") { const first = $("list").querySelector("li[data-id]"); if (first) select(first.dataset.id); }
+});
 
 /* ---------- 편집 ---------- */
 function showEditor(m) {
   current = m;
-  const has = !!m;
+  dirty = false;
+  const has = !!m, trashed = has && !!m.deleted_at;
   $("blank").hidden = has;
-  $("title").hidden = !has;
-  $("content").hidden = !has;
-  $("del").hidden = !has;
+  $("doc").hidden = !has;
+  $("pin").hidden = !has || trashed;
+  $("more").hidden = !has;
+  $("menu").hidden = true;
   $("app").classList.toggle("editing", has);
-  $("status").textContent = has ? "저장됨" : "";
-  if (has) { $("title").value = m.title; $("content").value = m.content; }
-  renderList();
+  $("trash-banner").hidden = !trashed;
+  $("trash-view").hidden = !trashed;
+  $("editor").hidden = !editor || trashed;
+  $("fallback").hidden = !!editor || trashed;
+  $("title").readOnly = trashed;
+  $("del").hidden = trashed;
+  $("restore").hidden = !trashed;
+  $("purge").hidden = !trashed;
+  $("status").textContent = !has ? "" : trashed ? "휴지통" : "저장됨 · " + fmt(m.updated_at);
+  if (has) {
+    $("pin").classList.toggle("on", !!m.pinned);
+    $("pin").title = m.pinned ? "고정 해제" : "고정";
+    $("title").value = m.title;
+    if (trashed) $("trash-view").textContent = m.content || "내용 없음";
+    else setContent(plainToMarkdown(m.content));
+    baseline = { title: m.title, content: trashed ? m.content : getContent() };
+  } else baseline = null;
+  render();
 }
 
 async function select(id) {
   await flush();
-  const m = memos.find(x => x.id === id);
-  if (m) { showEditor(m); $("content").focus(); }
+  const m = memos.find((x) => x.id === id);
+  if (!m) return;
+  showEditor(m);
+  if (!m.deleted_at) { if (editor) editor.focus(); else $("fallback").focus(); }
 }
 
-$("new").addEventListener("click", async () => {
+async function newMemo() {
   await flush();
   try {
     const m = await rpc("memo_save", { p_token: token, p_id: null, p_title: "", p_content: "" });
     memos.unshift(m);
+    if (view === "trash" || typeof view === "object") view = "all";
+    $("search").value = "";
     showEditor(m);
     $("title").focus();
   } catch { $("status").textContent = "만들기 실패"; }
-});
+}
+$("new").addEventListener("click", newMemo);
 
 function onEdit() {
-  if (!current) return;
+  if (!current || current.deleted_at || !baseline) return;
+  const changed = $("title").value !== baseline.title || getContent() !== baseline.content;
+  if (!changed) { dirty = false; clearTimeout(saveTimer); return; }
   dirty = true;
   $("status").textContent = "입력 중…";
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flush, 800);
 }
 $("title").addEventListener("input", onEdit);
-$("content").addEventListener("input", onEdit);
+$("fallback").addEventListener("input", onEdit);
+$("title").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (editor) editor.focus(); else $("fallback").focus(); }
+});
 
 function flush() {
   clearTimeout(saveTimer);
   if (!dirty || !current) return saving;
   dirty = false;
   const target = current;
-  const title = $("title").value, content = $("content").value;
+  const title = $("title").value, content = getContent();
   $("status").textContent = "저장 중…";
   saving = saving.then(async () => {
     try {
       const m = await rpc("memo_save", { p_token: token, p_id: target.id, p_title: title, p_content: content });
       Object.assign(target, m);
-      memos.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
-      if (current === target && !dirty) $("status").textContent = "저장됨";
-      renderList();
+      if (current === target) {
+        baseline = { title, content };
+        if (!dirty) $("status").textContent = "저장됨 · " + fmt(m.updated_at);
+      }
+      render();
     } catch (err) {
-      if (current === target) { dirty = true; $("status").textContent = "저장 실패 — 다시 시도 중"; saveTimer = setTimeout(flush, 3000); }
+      if (err.message === "unauthorized") {
+        sessionStorage.setItem("memo_draft", JSON.stringify({ id: target.id, title, content }));
+        return;
+      }
+      if (current === target) {
+        dirty = true;
+        $("status").textContent = "저장 실패 — 다시 시도 중";
+        saveTimer = setTimeout(flush, 3000);
+      }
     }
   });
   return saving;
 }
 
-$("del").addEventListener("click", async () => {
-  if (!current || !confirm("이 메모를 삭제할까요?")) return;
-  const target = current;
-  clearTimeout(saveTimer); dirty = false;
+/* ---------- 고정 · 휴지통 ---------- */
+async function replaceMemo(m) {
+  const i = memos.findIndex((x) => x.id === m.id);
+  if (i >= 0) Object.assign(memos[i], m);
+  return memos[i];
+}
+$("pin").addEventListener("click", async () => {
+  if (!current) return;
+  await flush();
   try {
-    await rpc("memo_delete", { p_token: token, p_id: target.id });
-    memos = memos.filter(m => m.id !== target.id);
+    const m = await rpc("memo_set_pinned", { p_token: token, p_id: current.id, p_pinned: !current.pinned });
+    await replaceMemo(m);
+    $("pin").classList.toggle("on", !!m.pinned);
+    $("pin").title = m.pinned ? "고정 해제" : "고정";
+    render();
+  } catch { $("status").textContent = "고정 실패"; }
+});
+$("more").addEventListener("click", (e) => { e.stopPropagation(); $("menu").hidden = !$("menu").hidden; });
+document.addEventListener("click", (e) => { if (!$("menu").hidden && !$("menu").contains(e.target)) $("menu").hidden = true; });
+
+$("del").addEventListener("click", async () => {
+  if (!current) return;
+  await flush();
+  const target = current;
+  try {
+    const m = await rpc("memo_trash", { p_token: token, p_id: target.id });
+    await replaceMemo(m);
     showEditor(null);
   } catch { $("status").textContent = "삭제 실패"; }
 });
+async function restore() {
+  if (!current) return;
+  try {
+    const m = await rpc("memo_restore", { p_token: token, p_id: current.id });
+    const r = await replaceMemo(m);
+    view = "all";
+    showEditor(r);
+  } catch { $("status").textContent = "되살리기 실패"; }
+}
+$("restore").addEventListener("click", restore);
+$("restore2").addEventListener("click", restore);
+$("purge").addEventListener("click", async () => {
+  if (!current || !confirm("이 메모를 영구 삭제할까요? 되돌릴 수 없습니다.")) return;
+  const id = current.id;
+  try {
+    await rpc("memo_delete", { p_token: token, p_id: id });
+    memos = memos.filter((m) => m.id !== id);
+    showEditor(null);
+  } catch { $("status").textContent = "영구 삭제 실패"; }
+});
 
+/* ---------- 내보내기 ---------- */
+$("export").addEventListener("click", async () => {
+  await flush();
+  const now = new Date();
+  const blob = new Blob([buildExport(memos, now)], { type: "text/markdown;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = exportFileName(now);
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
+/* ---------- 이동 · 단축키 ---------- */
 $("back").addEventListener("click", async () => { await flush(); showEditor(null); });
 
-document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); flush(); }
-});
+window.addEventListener("keydown", (e) => {
+  if ($("app").hidden) return;
+  const mod = e.ctrlKey || e.metaKey;
+  const k = e.key.toLowerCase();
+  if (mod && k === "s") { e.preventDefault(); flush(); }
+  else if (mod && !e.altKey && k === "k") { e.preventDefault(); $("search").focus(); $("search").select(); }
+  else if (mod && (e.altKey || !e.shiftKey) && (k === "n" || e.code === "KeyN")) { e.preventDefault(); newMemo(); }
+}, true);
 window.addEventListener("beforeunload", (e) => { if (dirty) { flush(); e.preventDefault(); } });
 document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
 
 /* ---------- 시작 ---------- */
+window.__memo = { editor: null, currentId: () => current && current.id };
 if (token) openApp().catch(() => lock()); else $("pw").focus();
 </script>
 </body>
