@@ -320,7 +320,7 @@
 
 <script type="module">
 import { extractTags, plainToMarkdown, filterMemos, tagCounts, buildExport, exportFileName,
-         buildTree, folderPath, descendantIds, canMoveFolder, deleteImpact, isEmptyMemo } from "./memo-lib.js";
+         buildTree, folderPath, descendantIds, canMoveFolder, deleteImpact, isEmptyMemo, matchBlockRule } from "./memo-lib.js";
 
 const API = "https://njijkdnpnowcgjbnvdmy.supabase.co/rest/v1/rpc/";
 const KEY = "sb_publishable_hPmG8JdvpcTTJQT5827xCg_2MuGSroE";
@@ -469,6 +469,41 @@ async function setupEditor() {
     events: { change: () => { if (!loading) onEdit(); } },
   });
   window.__memo.editor = editor;
+  $("editor").addEventListener("keydown", autoFormat, true);
+}
+
+// 줄 맨 앞에서 [] · - · 1. · # · > 뒤 스페이스, ``` · --- 뒤 엔터를 서식으로 바꾼다 (노션처럼)
+function autoFormat(e) {
+  if (e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key !== " " && e.key !== "Enter") return;
+  if (!editor || !editor.isWysiwygMode()) return;
+  const view = editor.wwEditor && editor.wwEditor.view;
+  if (!view) return;
+  const { $from, empty } = view.state.selection;
+  // 맨 바깥 일반 문단에서, 커서가 줄 끝에 있을 때만 (목록·인용 안에서는 바꾸지 않음)
+  if (!empty || $from.depth !== 1 || $from.parent.type.name !== "paragraph") return;
+  if ($from.parentOffset !== $from.parent.content.size) return;
+  const rule = matchBlockRule($from.parent.textContent, e.key);
+  if (!rule) return;
+  e.preventDefault();
+  e.stopPropagation();
+  view.dispatch(view.state.tr.delete($from.start(), $from.end()));
+  if (rule.type === "task") {
+    editor.exec("taskList");
+    if (rule.checked) {
+      const st = view.state, $p = st.selection.$from;
+      for (let d = $p.depth; d > 0; d--) {
+        const node = $p.node(d);
+        if (node.type.name === "listItem") { view.dispatch(st.tr.setNodeMarkup($p.before(d), null, { ...node.attrs, checked: true })); break; }
+      }
+    }
+  }
+  else if (rule.type === "bullet") editor.exec("bulletList");
+  else if (rule.type === "ordered") editor.exec("orderedList");
+  else if (rule.type === "heading") editor.exec("heading", { level: rule.level });
+  else if (rule.type === "quote") editor.exec("blockQuote");
+  else if (rule.type === "codeblock") editor.exec("codeBlock");
+  else if (rule.type === "hr") editor.exec("hr");
 }
 
 function getContent() { return editor ? editor.getMarkdown() : $("fallback").value; }

@@ -713,3 +713,72 @@ test("saving a memo deleted elsewhere recreates it", async () => {
   created.push(again.id);
   await page.context().close();
 });
+
+/* ---------- v3 Task 6: 입력 자동 변환 ---------- */
+async function freshEditor() {
+  const page = await openApp();
+  await page.click("#new");
+  await page.waitForSelector("#doc:not([hidden])");
+  created.push(await page.evaluate(() => window.__memo.currentId()));
+  await page.fill("#title", "[TEST] 자동 변환");
+  await page.click(editorBody);
+  return page;
+}
+const md = (page) => page.evaluate(() => window.__memo.editor.getMarkdown());
+
+for (const [keys, rest, expect] of [
+  ["[] ", "할일", /^\* \[ \] 할일$/m],
+  ["[x] ", "끝낸 일", /^\* \[x\] 끝낸 일$/m],
+  ["- ", "하나", /^\* 하나$/m],
+  ["1. ", "첫째", /^1\. 첫째$/m],
+  ["## ", "소제목", /^## 소제목$/m],
+  ["> ", "인용", /^> 인용$/m],
+]) {
+  test(`typing "${keys}" at line start converts`, async () => {
+    const page = await freshEditor();
+    await page.keyboard.type(keys);
+    await page.keyboard.type(rest);
+    assert.match(await md(page), expect);
+    await page.context().close();
+  });
+}
+
+test("--- then Enter makes a divider and ``` then Enter makes a code block", async () => {
+  const page = await freshEditor();
+  await page.keyboard.type("---");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator(`${editorBody} hr`).count(), 1);
+  await page.keyboard.type("```");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("code");
+  assert.equal(await page.locator(`${editorBody} pre`).count(), 1);
+  assert.match(await md(page), /```\s*\ncode\n```/);
+  await page.context().close();
+});
+
+test("markers in the middle of a line or inside a list stay text", async () => {
+  const page = await freshEditor();
+  await page.keyboard.type("가 - 나");
+  assert.match(await md(page), /^가 - 나$/m);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("- ");
+  await page.keyboard.type("항목");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("- 안쪽");
+  assert.equal(await page.locator(`${editorBody} ul ul`).count(), 0);
+  assert.match(await md(page), /안쪽/);
+  await page.context().close();
+});
+
+test("a key event during IME composition is not converted", async () => {
+  const page = await freshEditor();
+  await page.keyboard.type("[]");
+  const prevented = await page.evaluate((sel) => {
+    const ev = new KeyboardEvent("keydown", { key: " ", code: "Space", isComposing: true, bubbles: true, cancelable: true });
+    document.querySelector(sel).dispatchEvent(ev);
+    return ev.defaultPrevented;
+  }, editorBody);
+  assert.equal(prevented, false);
+  assert.equal(await page.locator(`${editorBody} li`).count(), 0);
+  await page.context().close();
+});
