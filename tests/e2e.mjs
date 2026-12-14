@@ -496,3 +496,157 @@ test("collapsed folders stay collapsed after reload", async () => {
   assert.equal(await page.$(folderRow(b.id)), null);
   await page.context().close();
 });
+
+/* ---------- v3 Task 4: 우클릭 · 여러 개 선택 · 이동 · 휴지통 비우기 ---------- */
+const li = (id) => `#list [data-id="${id}"]`;
+
+test("right-click a memo and trash it", async () => {
+  const m = await makeMemo("[TEST] 우클릭 삭제", "x");
+  const page = await openApp();
+  await page.click(li(m.id), { button: "right" });
+  await page.click('#ctx [data-act="trash"]');
+  await page.waitForSelector(li(m.id), { state: "detached" });
+  assert.ok((await getMemo(m.id)).deleted_at);
+  await page.context().close();
+});
+
+test("ctrl+click multi-select then trash all", async () => {
+  const a = await makeMemo("[TEST] 여럿1", "x");
+  const b = await makeMemo("[TEST] 여럿2", "x");
+  const c = await makeMemo("[TEST] 여럿3", "x");
+  const page = await openApp();
+  for (const m of [a, b, c]) await page.click(li(m.id), { modifiers: ["Control"] });
+  assert.equal(await page.locator("#list li.selected").count(), 3);
+  await page.click(li(b.id), { button: "right" });
+  assert.match(await page.textContent("#ctx > :first-child"), /선택한 3개/);
+  await page.click('#ctx [data-act="trash"]');
+  await page.waitForSelector(li(a.id), { state: "detached" });
+  for (const m of [a, b, c]) assert.ok((await getMemo(m.id)).deleted_at);
+  await page.context().close();
+});
+
+test("shift+click selects a range", async () => {
+  const a = await makeMemo("[TEST] 범위1", "x");
+  const b = await makeMemo("[TEST] 범위2", "x");
+  const c = await makeMemo("[TEST] 범위3", "x");
+  const page = await openApp();
+  await page.click(li(c.id));
+  await page.click(li(a.id), { modifiers: ["Shift"] });
+  const sel = await page.$$eval("#list li.selected", (els) => els.map((e) => e.dataset.id).sort());
+  assert.deepEqual(sel, [a.id, b.id, c.id].sort());
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#list li.selected").count(), 0);
+  await page.context().close();
+});
+
+test("move selected memos via picker", async () => {
+  const f = await mkFolder("[TEST] 고르기");
+  const a = await makeMemo("[TEST] 옮길1", "x");
+  const b = await makeMemo("[TEST] 옮길2", "x");
+  const page = await openApp();
+  await page.click(li(a.id), { modifiers: ["Control"] });
+  await page.click(li(b.id), { modifiers: ["Control"] });
+  await page.click(li(a.id), { button: "right" });
+  await page.click('#ctx [data-act="move"]');
+  await page.click(`#picker [data-folder="${f.id}"]`);
+  await page.waitForSelector("#picker", { state: "hidden" });
+  await sleep(500);
+  assert.equal((await getMemo(a.id)).folder_id, f.id);
+  assert.equal((await getMemo(b.id)).folder_id, f.id);
+  await page.context().close();
+});
+
+test("drag multiple selected memos", async () => {
+  const f = await mkFolder("[TEST] 여럿끌기");
+  const a = await makeMemo("[TEST] 끌기1", "x");
+  const b = await makeMemo("[TEST] 끌기2", "x");
+  const page = await openApp();
+  await page.click(li(a.id), { modifiers: ["Control"] });
+  await page.click(li(b.id), { modifiers: ["Control"] });
+  await page.dragAndDrop(li(a.id), folderRow(f.id));
+  await sleep(800);
+  assert.equal((await getMemo(a.id)).folder_id, f.id);
+  assert.equal((await getMemo(b.id)).folder_id, f.id);
+  await page.context().close();
+});
+
+test("trashing a selection that includes the open memo saves typed text first", async () => {
+  const a = await makeMemo("[TEST] 열린 선택", "처음");
+  const b = await makeMemo("[TEST] 같이 선택", "x");
+  const page = await openApp();
+  await page.click(li(a.id));
+  await page.click(editorBody);
+  await page.keyboard.press("End");
+  await page.keyboard.insertText(" 추가");
+  await page.click(li(a.id), { modifiers: ["Control"] });
+  await page.click(li(b.id), { modifiers: ["Control"] });
+  await page.click(li(b.id), { button: "right" });
+  await page.click('#ctx [data-act="trash"]');
+  await page.waitForSelector("#doc", { state: "hidden" });
+  const after = await getMemo(a.id);
+  assert.equal(after.content, "처음 추가");
+  assert.ok(after.deleted_at);
+  assert.ok((await getMemo(b.id)).deleted_at);
+  await page.context().close();
+});
+
+test("trash context menu restores and purges", async () => {
+  const a = await makeMemo("[TEST] 휴지통 되살릴", "x");
+  const b = await makeMemo("[TEST] 휴지통 지울", "x");
+  await rpc("memo_trash", { ...T, p_id: a.id });
+  await rpc("memo_trash", { ...T, p_id: b.id });
+  const page = await openApp();
+  await page.click('#nav [data-view="trash"]');
+  await page.click(li(a.id), { button: "right" });
+  await page.click('#ctx [data-act="restore"]');
+  await page.waitForSelector(li(a.id), { state: "detached" });
+  assert.equal((await getMemo(a.id)).deleted_at, null);
+  page.once("dialog", (d) => d.accept());
+  await page.click(li(b.id), { button: "right" });
+  await page.click('#ctx [data-act="purge"]');
+  await page.waitForSelector(li(b.id), { state: "detached" });
+  assert.equal(await getMemo(b.id), undefined);
+  await page.context().close();
+});
+
+test("empty trash button", async () => {
+  const a = await makeMemo("[TEST] 비울1", "x");
+  await rpc("memo_trash", { ...T, p_id: a.id });
+  const page = await openApp();
+  await page.click('#nav [data-view="trash"]');
+  let msg = "";
+  page.once("dialog", (d) => { msg = d.message(); d.accept(); });
+  await page.click("#empty-trash");
+  await page.waitForSelector(li(a.id), { state: "detached" });
+  assert.match(msg, /영구 삭제/);
+  assert.ok(!(await rpc("memo_list", T)).some((m) => m.deleted_at));
+  await page.context().close();
+});
+
+test("editor more-menu move works", async () => {
+  const f = await mkFolder("[TEST] 더보기이동");
+  const a = await makeMemo("[TEST] 더보기 메모", "x");
+  const page = await openApp();
+  await page.click(li(a.id));
+  await page.click("#more");
+  await page.click("#move");
+  await page.click(`#picker [data-folder="${f.id}"]`);
+  await sleep(500);
+  assert.equal((await getMemo(a.id)).folder_id, f.id);
+  assert.match(await page.textContent("#path"), /\[TEST\] 더보기이동/);
+  await page.context().close();
+});
+
+test("right-click outside the list shows the browser menu", async () => {
+  const a = await makeMemo("[TEST] 기본메뉴", "x");
+  const page = await openApp();
+  await page.click(li(a.id));
+  const prevented = await page.evaluate(() => {
+    const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    document.getElementById("title").dispatchEvent(ev);
+    return ev.defaultPrevented;
+  });
+  assert.equal(prevented, false);
+  assert.ok(await page.$eval("#ctx", (e) => e.hidden));
+  await page.context().close();
+});

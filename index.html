@@ -127,6 +127,22 @@
   #ctx .danger { color: var(--danger); }
   #ctx hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
   #ctx .ctx-title { font-size: 11.5px; color: var(--muted); padding: 5px 10px 3px; font-weight: 600; }
+  #list li.selected { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+  #list li.selected.active { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  #empty-trash { margin-left: auto; font-size: 12px; color: var(--danger); padding: 3px 8px; border-radius: 6px; }
+  #empty-trash:hover { background: var(--hover); }
+  #picker { position: fixed; inset: 0; z-index: 55; background: rgba(0,0,0,.28); display: grid; place-items: center; padding: 16px; }
+  #picker[hidden] { display: none; }
+  .picker-box { width: min(360px, 100%); max-height: min(520px, 80vh); display: flex; flex-direction: column; background: var(--bg);
+                border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+  .picker-head { display: flex; align-items: center; padding: 10px 10px 6px 16px; }
+  .picker-head b { flex: 1; font-size: 14px; }
+  #picker-list { overflow-y: auto; padding: 4px 8px 10px; }
+  #picker-list button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border-radius: 6px; text-align: left; font-size: 13.5px; color: var(--text-2); }
+  #picker-list button:hover, #picker-list button:focus-visible { background: var(--hover); outline: none; }
+  #picker-list button.here { color: var(--muted); }
+  #picker-list button.here::after { content: "지금 위치"; margin-left: auto; font-size: 11.5px; }
+  #picker-list svg { flex: none; }
   #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; background: var(--text); color: var(--bg);
            padding: 8px 14px; border-radius: 8px; font-size: 13px; box-shadow: var(--shadow); max-width: calc(100vw - 32px); }
 
@@ -257,7 +273,8 @@
   </aside>
 
   <section id="listpane">
-    <div class="list-head"><h2 id="view-title">전체 메모</h2><span id="view-count"></span></div>
+    <div class="list-head"><h2 id="view-title">전체 메모</h2><span id="view-count"></span>
+      <button id="empty-trash" hidden>휴지통 비우기</button></div>
     <ul id="list"></ul>
   </section>
 
@@ -270,6 +287,7 @@
       <div class="menu-wrap">
         <button id="more" class="icon-btn" title="더보기" hidden><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
         <div id="menu" hidden>
+          <button id="move"><svg viewBox="0 0 24 24"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>폴더로 이동…</button>
           <button id="del" class="danger"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>휴지통으로 이동</button>
           <button id="restore"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.3M4 4v5h5"/></svg>되살리기</button>
           <button id="purge" class="danger"><svg viewBox="0 0 24 24"><path d="M4 7h16M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>영구 삭제</button>
@@ -288,6 +306,10 @@
   </main>
 </div>
 <div id="ctx" role="menu" hidden></div>
+<div id="picker" hidden><div class="picker-box" role="dialog" aria-label="폴더로 이동">
+  <div class="picker-head"><b id="picker-title">폴더로 이동</b><button id="picker-close" class="icon-btn" title="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div id="picker-list"></div>
+</div></div>
 <div id="toast" role="status" hidden></div>
 
 <script type="module">
@@ -315,6 +337,8 @@ let folders = [];
 let collapsed = new Set();
 try { collapsed = new Set(JSON.parse(localStorage.getItem("memo_collapsed") || "[]")); } catch {}
 let folderEdit = null;       // { mode: 'new', parent } | { mode: 'rename', id }
+let selected = new Set();   // 여러 개 선택한 메모 id
+let anchor = null;           // Shift+클릭 범위의 기준 메모 id
 let dragData = null;         // { type: 'memo', ids } | { type: 'folder', id }
 const mobileMq = matchMedia("(max-width: 720px)");
 const isMobile = () => mobileMq.matches;
@@ -374,7 +398,7 @@ function lock(msg) {
   sessionStorage.removeItem("memo_token");
   clearTimeout(saveTimer);
   memos = []; folders = []; current = null; baseline = null; dirty = false;
-  folderEdit = null; closeCtx();
+  folderEdit = null; closeCtx(); closePicker(); selected.clear();
   $("app").hidden = true;
   $("lock").hidden = false;
   $("lock-msg").textContent = msg || "";
@@ -523,7 +547,10 @@ function renderList() {
   const q = $("search").value;
   const shown = filterMemos(memos, { view, query: q });
   $("view-title").textContent = q.trim() ? `"${q.trim()}" 검색` : viewName(view);
-  $("view-count").textContent = shown.length ? shown.length + "개" : "";
+  const ids = new Set(shown.map((m) => m.id));
+  for (const id of selected) if (!ids.has(id)) selected.delete(id);
+  $("view-count").textContent = selected.size ? `${selected.size}개 선택됨` : shown.length ? shown.length + "개" : "";
+  $("empty-trash").hidden = !(view === "trash" && !q.trim() && memos.some((m) => m.deleted_at));
   const list = $("list");
   list.innerHTML = "";
   if (!shown.length) {
@@ -536,7 +563,7 @@ function renderList() {
   for (const m of shown) {
     const li = document.createElement("li");
     li.dataset.id = m.id;
-    if (current && current.id === m.id) li.className = "active";
+    li.className = (current && current.id === m.id ? "active " : "") + (selected.has(m.id) ? "selected" : "");
     const row = document.createElement("div"); row.className = "row1";
     const t = document.createElement("div"); t.className = "t" + (m.title ? "" : " untitled"); t.textContent = m.title || "제목 없음";
     row.append(t);
@@ -548,11 +575,12 @@ function renderList() {
       const sp2 = document.createElement("span"); sp2.className = "tag"; sp2.textContent = "#" + tg; meta.append(sp2);
     }
     li.append(row, s, meta);
-    li.addEventListener("click", () => select(m.id));
+    li.addEventListener("click", (e) => onItemClick(e, m.id));
+    if (!isMobile()) li.addEventListener("contextmenu", (e) => { e.preventDefault(); memoCtx(e, m.id); });
     if (!m.deleted_at && !isMobile()) {
       li.draggable = true;
       li.addEventListener("dragstart", (e) => {
-        dragData = { type: "memo", ids: [m.id] };
+        dragData = { type: "memo", ids: selected.has(m.id) ? [...selected] : [m.id] };
         e.dataTransfer.effectAllowed = "move";
         e.dataTransfer.setData("text/plain", m.title || "제목 없음");
       });
@@ -837,9 +865,159 @@ function toast(msg) {
 }
 mobileMq.addEventListener("change", () => { if ($("app").hidden) return; renderNav(); });
 
+/* ---------- 여러 개 선택 · 메모 우클릭 ---------- */
+function shownIds() { return [...$("list").querySelectorAll("li[data-id]")].map((x) => x.dataset.id); }
+
+function onItemClick(e, id) {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && !isMobile()) {
+    if (selected.has(id)) selected.delete(id); else selected.add(id);
+    anchor = id;
+    renderList();
+    return;
+  }
+  if (e.shiftKey && !isMobile()) {
+    const order = shownIds();
+    const from = order.indexOf(anchor || (current && current.id));
+    const to = order.indexOf(id);
+    if (from >= 0 && to >= 0) {
+      selected = new Set(order.slice(Math.min(from, to), Math.max(from, to) + 1));
+      renderList();
+      return;
+    }
+  }
+  if (selected.size) { selected.clear(); renderList(); }
+  anchor = id;
+  select(id);
+}
+
+function clearSelection() {
+  if (!selected.size) return false;
+  selected.clear();
+  renderList();
+  return true;
+}
+
+function memoCtx(e, id) {
+  const ids = selected.has(id) ? [...selected] : [id];
+  const ms = ids.map((x) => memos.find((m) => m.id === x)).filter(Boolean);
+  if (!ms.length) return;
+  const trashed = ms.every((m) => m.deleted_at);
+  const items = [];
+  if (ms.length > 1) items.push({ title: `선택한 ${ms.length}개` });
+  if (trashed) {
+    items.push({ act: "restore", label: "되살리기", run: () => restoreMany(ids) });
+    items.push({ sep: true });
+    items.push({ act: "purge", label: "영구 삭제", danger: true, run: () => purgeMany(ids) });
+  } else {
+    const live = ms.filter((m) => !m.deleted_at).map((m) => m.id);
+    if (ms.length === 1) {
+      const m = ms[0];
+      items.push({ act: "open", label: "열기", run: () => select(m.id) });
+      items.push({ act: "pin", label: m.pinned ? "고정 해제" : "고정", run: () => setPinned(m, !m.pinned) });
+    }
+    items.push({ act: "move", label: "폴더로 이동…", run: () => openPicker(live) });
+    items.push({ sep: true });
+    items.push({ act: "trash", label: "휴지통으로 이동", danger: true, run: () => trashMany(live) });
+  }
+  openCtx(e.clientX, e.clientY, items);
+}
+
+async function trashMany(ids) {
+  if (!ids.length) return;
+  if (current && ids.includes(current.id) && !(await leave())) return;   // 열린 메모의 입력을 먼저 저장
+  try {
+    await rpc("memo_trash_many", { p_token: token, p_ids: ids });
+  } catch { toast("삭제 실패"); return; }
+  const now = new Date().toISOString();
+  for (const id of ids) {
+    const m = memos.find((x) => x.id === id);
+    if (m && !m.deleted_at) { m.deleted_at = now; m.pinned = false; }
+  }
+  selected.clear();
+  if (ids.length > 1) toast(`${ids.length}개 메모를 휴지통으로 옮겼습니다`);
+  if (current && ids.includes(current.id)) showEditor(null); else render();
+}
+
+async function restoreMany(ids) {
+  let fail = 0;
+  for (const id of ids) {
+    try { await replaceMemo(await rpc("memo_restore", { p_token: token, p_id: id })); } catch { fail++; }
+  }
+  selected.clear();
+  if (fail) toast("되살리기 실패");
+  if (current && ids.includes(current.id)) showEditor(current); else render();
+}
+
+async function purgeMany(ids) {
+  const msg = ids.length > 1 ? `메모 ${ids.length}개를 영구 삭제할까요? 되돌릴 수 없습니다.` : "이 메모를 영구 삭제할까요? 되돌릴 수 없습니다.";
+  if (!confirm(msg)) return;
+  const gone = new Set();
+  for (const id of ids) {
+    try { await rpc("memo_delete", { p_token: token, p_id: id }); gone.add(id); } catch {}
+  }
+  if (gone.size < ids.length) toast("영구 삭제 실패");
+  memos = memos.filter((m) => !gone.has(m.id));
+  selected.clear();
+  if (current && gone.has(current.id)) showEditor(null); else render();
+}
+
+async function setPinned(m, on) {
+  if (current === m) await flush();
+  try {
+    await replaceMemo(await rpc("memo_set_pinned", { p_token: token, p_id: m.id, p_pinned: on }));
+    if (current && current.id === m.id) { $("pin").classList.toggle("on", !!m.pinned); $("pin").title = m.pinned ? "고정 해제" : "고정"; }
+    render();
+  } catch { toast("고정 실패"); }
+}
+
+$("empty-trash").addEventListener("click", async () => {
+  const n = memos.filter((m) => m.deleted_at).length;
+  if (!n || !confirm(`휴지통의 메모 ${n}개를 모두 영구 삭제할까요? 되돌릴 수 없습니다.`)) return;
+  try {
+    await rpc("memo_empty_trash", { p_token: token });
+  } catch { toast("휴지통 비우기 실패"); return; }
+  memos = memos.filter((m) => !m.deleted_at);
+  selected.clear();
+  if (current && current.deleted_at) showEditor(null); else render();
+});
+
+/* ---------- 폴더 고르기 창 ---------- */
+let pickerIds = [];
+function openPicker(ids) {
+  if (!ids.length) return;
+  pickerIds = ids;
+  const ms = ids.map((id) => memos.find((m) => m.id === id)).filter(Boolean);
+  const here = ms.every((m) => (m.folder_id || null) === (ms[0].folder_id || null)) ? (ms[0].folder_id || null) : undefined;
+  $("picker-title").textContent = ids.length > 1 ? `메모 ${ids.length}개를 폴더로 이동` : "폴더로 이동";
+  const list = $("picker-list");
+  list.innerHTML = "";
+  const add = (label, folderId, depth, icon) => {
+    const b = document.createElement("button");
+    b.dataset.folder = folderId || "none";
+    b.style.paddingLeft = 8 + depth * 16 + "px";
+    if (here !== undefined && here === folderId) b.className = "here";
+    b.innerHTML = icon;
+    b.append(label);
+    b.addEventListener("click", () => { const ids = pickerIds; closePicker(); selected.clear(); moveMemos(ids, folderId); });
+    list.append(b);
+  };
+  const walk = (nodes) => { for (const n of nodes) { add(n.folder.name, n.folder.id, n.depth, svgFolder); walk(n.children); } };
+  walk(buildTree(folders));
+  add("분류 안 됨", null, 0, '<svg viewBox="0 0 24 24"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 10h18"/></svg>');
+  $("picker").hidden = false;
+  const first = list.querySelector("button:not(.here)") || list.querySelector("button");
+  if (first) first.focus();
+}
+function closePicker() { $("picker").hidden = true; pickerIds = []; }
+$("picker-close").addEventListener("click", closePicker);
+$("picker").addEventListener("mousedown", (e) => { if (e.target === $("picker")) closePicker(); });
+$("move").addEventListener("click", () => { $("menu").hidden = true; if (current && !current.deleted_at) openPicker([current.id]); });
+
 async function setView(v) {
   if (!(await leave())) return;
   view = v;
+  selected.clear();
   $("search").value = "";
   if (current && !filterMemos(memos, { view }).some((m) => m.id === current.id)) showEditor(null);
   render();
@@ -867,6 +1045,7 @@ function showEditor(m) {
   $("fallback").hidden = !!editor || trashed;
   $("title").readOnly = trashed;
   $("del").hidden = trashed;
+  $("move").hidden = trashed;
   $("restore").hidden = !trashed;
   $("purge").hidden = !trashed;
   $("status").textContent = !has ? "" : trashed ? "휴지통" : "저장됨 · " + fmt(m.updated_at);
@@ -1041,6 +1220,8 @@ $("back").addEventListener("click", async () => { if (await leave()) showEditor(
 window.addEventListener("keydown", (e) => {
   if ($("app").hidden) return;
   if (e.key === "Escape" && !$("ctx").hidden) { e.preventDefault(); e.stopPropagation(); closeCtx(); return; }
+  if (e.key === "Escape" && !$("picker").hidden) { e.preventDefault(); e.stopPropagation(); closePicker(); return; }
+  if (e.key === "Escape" && clearSelection()) { e.preventDefault(); return; }
   const mod = e.ctrlKey || e.metaKey;
   const k = e.key.toLowerCase();
   if (mod && k === "s") { e.preventDefault(); flush(); }
