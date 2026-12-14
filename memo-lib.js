@@ -34,6 +34,7 @@ export function filterMemos(memos, { view = "all", query = "" } = {}) {
   let out = memos.filter((m) => (trash ? !!m.deleted_at : !m.deleted_at));
   if (view === "pinned") out = out.filter((m) => m.pinned);
   if (view && typeof view === "object" && view.tag) out = out.filter((m) => extractTags(m.content).includes(view.tag));
+  if (view && typeof view === "object" && "folder" in view) out = out.filter((m) => (m.folder_id || null) === view.folder);
   if (q) out = out.filter((m) => ((m.title || "") + "\n" + (m.content || "")).toLowerCase().includes(q));
   return out.sort(trash
     ? (a, b) => time(b.deleted_at) - time(a.deleted_at)
@@ -63,4 +64,87 @@ export function buildExport(memos, now) {
 
 export function exportFileName(now) {
   return `memo-${ymd(now, "")}.md`;
+}
+
+/* ---------- 폴더 ---------- */
+export const MAX_FOLDER_DEPTH = 5;
+
+const byId = (folders) => new Map(folders.map((f) => [f.id, f]));
+
+// 부모가 없는(고아) 폴더는 루트로 올린다. 이름순.
+export function buildTree(folders) {
+  const ids = byId(folders);
+  const kids = new Map();
+  for (const f of folders) {
+    const p = f.parent_id && ids.has(f.parent_id) ? f.parent_id : null;
+    if (!kids.has(p)) kids.set(p, []);
+    kids.get(p).push(f);
+  }
+  const make = (parent, depth) => (kids.get(parent) || [])
+    .sort((a, b) => a.name.localeCompare(b.name, "ko") || String(a.created_at).localeCompare(String(b.created_at)))
+    .map((folder) => ({ folder, depth, children: make(folder.id, depth + 1) }));
+  return make(null, 1);
+}
+
+export function folderPath(folders, id) {
+  const ids = byId(folders);
+  const out = [];
+  const seen = new Set();
+  let f = id ? ids.get(id) : null;
+  while (f && !seen.has(f.id)) { seen.add(f.id); out.unshift(f.name); f = f.parent_id ? ids.get(f.parent_id) : null; }
+  return out;
+}
+
+export function descendantIds(folders, id) {
+  const out = new Set([id]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const f of folders) if (f.parent_id && out.has(f.parent_id) && !out.has(f.id)) { out.add(f.id); grew = true; }
+  }
+  return out;
+}
+
+function depthOf(folders, id) {
+  return id ? folderPath(folders, id).length : 0;
+}
+
+function heightOf(folders, id) {
+  const kids = folders.filter((f) => f.parent_id === id);
+  return 1 + (kids.length ? Math.max(...kids.map((k) => heightOf(folders, k.id))) : 0);
+}
+
+export function canMoveFolder(folders, id, newParentId) {
+  if (newParentId && descendantIds(folders, id).has(newParentId)) return false;
+  return depthOf(folders, newParentId) + heightOf(folders, id) <= MAX_FOLDER_DEPTH;
+}
+
+export function deleteImpact(folders, memos, id) {
+  const ids = descendantIds(folders, id);
+  return {
+    folders: ids.size - 1,
+    memos: memos.filter((m) => !m.deleted_at && m.folder_id && ids.has(m.folder_id)).length,
+  };
+}
+
+/* ---------- 빈 메모 ---------- */
+export function isEmptyMemo(m) {
+  return !String(m.title || "").trim() && !String(m.content || "").trim();
+}
+
+/* ---------- 입력 자동 변환 ---------- */
+// 문단 전체가 규칙 기호와 같을 때만 변환 규칙을 돌려준다
+export function matchBlockRule(text, key) {
+  if (key === " ") {
+    if (text === "[]" || text === "[ ]") return { type: "task", checked: false };
+    if (text === "[x]" || text === "[X]") return { type: "task", checked: true };
+    if (text === "-" || text === "*" || text === "+") return { type: "bullet" };
+    if (/^\d+\.$/.test(text)) return { type: "ordered" };
+    if (/^#{1,3}$/.test(text)) return { type: "heading", level: text.length };
+    if (text === ">") return { type: "quote" };
+  } else if (key === "Enter") {
+    if (text === "```") return { type: "codeblock" };
+    if (text === "---") return { type: "hr" };
+  }
+  return null;
 }
