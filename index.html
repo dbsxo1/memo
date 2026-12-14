@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>메모</title>
+<style>
+  :root {
+    --bg: #faf9f7; --panel: #ffffff; --line: #e7e4df; --text: #222; --muted: #8a857d;
+    --accent: #2f6f5e; --accent-soft: #e6f0ec; --danger: #b4443a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #18191a; --panel: #212224; --line: #333538; --text: #e8e6e3; --muted: #8d8a85;
+            --accent: #6fbf9f; --accent-soft: #233a32; --danger: #e0766c; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", sans-serif;
+         background: var(--bg); color: var(--text); }
+  button { font: inherit; cursor: pointer; }
+  [hidden] { display: none !important; }
+
+  /* 로그인 */
+  #lock { height: 100%; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  #lock form { width: 100%; max-width: 320px; display: flex; flex-direction: column; gap: 12px; }
+  #lock h1 { font-size: 20px; margin: 0 0 4px; font-weight: 600; }
+  #lock input { padding: 12px 14px; font-size: 16px; border: 1px solid var(--line); border-radius: 10px;
+                background: var(--panel); color: var(--text); outline: none; }
+  #lock input:focus { border-color: var(--accent); }
+  #lock button { padding: 12px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 600; }
+  #lock button:disabled { opacity: .6; }
+  #lock-msg { min-height: 20px; font-size: 14px; color: var(--danger); margin: 0; }
+
+  /* 앱 */
+  #app { height: 100%; display: grid; grid-template-columns: 280px 1fr; }
+  aside { border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  .side-top { display: flex; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
+  .side-top input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+                    background: var(--bg); color: var(--text); font-size: 14px; outline: none; }
+  .btn { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font-size: 14px; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.danger { color: var(--danger); }
+  #list { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1; }
+  #list li { padding: 10px 12px; border-radius: 8px; cursor: pointer; }
+  #list li:hover { background: var(--bg); }
+  #list li.active { background: var(--accent-soft); }
+  #list .t { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #list .s { font-size: 12px; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #list .empty { color: var(--muted); font-size: 14px; cursor: default; }
+  .side-bottom { padding: 10px 12px; border-top: 1px solid var(--line); }
+
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .bar { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  #back { display: none; }
+  #status { flex: 1; font-size: 13px; color: var(--muted); }
+  #title { border: 0; outline: none; background: transparent; color: var(--text); font-size: 24px; font-weight: 700;
+           padding: 20px 24px 8px; font-family: inherit; }
+  #content { flex: 1; border: 0; outline: none; resize: none; background: transparent; color: var(--text);
+             font-size: 16px; line-height: 1.7; padding: 8px 24px 40px; font-family: inherit; }
+  #blank { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+
+  @media (max-width: 720px) {
+    #app { grid-template-columns: 1fr; }
+    #app.editing aside { display: none; }
+    #app:not(.editing) main { display: none; }
+    #back { display: inline-block; }
+    #title { padding: 16px 16px 6px; font-size: 21px; }
+    #content { padding: 6px 16px 40px; }
+  }
+</style>
+</head>
+<body>
+
+<section id="lock">
+  <form id="lock-form" autocomplete="off">
+    <h1>메모</h1>
+    <input id="pw" type="password" placeholder="비밀번호" autofocus>
+    <button id="pw-btn" type="submit">열기</button>
+    <p id="lock-msg"></p>
+  </form>
+</section>
+
+<div id="app" hidden>
+  <aside>
+    <div class="side-top">
+      <input id="search" type="search" placeholder="검색">
+      <button id="new" class="btn primary">새 메모</button>
+    </div>
+    <ul id="list"></ul>
+    <div class="side-bottom"><button id="logout" class="btn">잠그기</button></div>
+  </aside>
+  <main>
+    <div class="bar">
+      <button id="back" class="btn">← 목록</button>
+      <span id="status"></span>
+      <button id="del" class="btn danger" hidden>삭제</button>
+    </div>
+    <div id="blank">메모를 고르거나 새로 만드세요</div>
+    <input id="title" placeholder="제목" hidden>
+    <textarea id="content" placeholder="내용을 입력하세요" hidden></textarea>
+  </main>
+</div>
+
+<script>
+const API = "https://njijkdnpnowcgjbnvdmy.supabase.co/rest/v1/rpc/";
+const KEY = "sb_publishable_hPmG8JdvpcTTJQT5827xCg_2MuGSroE";
+const $ = (id) => document.getElementById(id);
+
+let token = sessionStorage.getItem("memo_token");
+let memos = [];
+let current = null;      // 현재 열린 메모 (서버에 저장된 값)
+let dirty = false;
+let saveTimer = null;
+let saving = Promise.resolve();
+
+async function rpc(name, body) {
+  const res = await fetch(API + name, {
+    method: "POST",
+    headers: { "apikey": KEY, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = res.status === 204 ? null : await res.json();
+  if (!res.ok) {
+    const err = new Error(data && data.message || "error");
+    if (data && data.message === "unauthorized") lock("다시 로그인해 주세요.");
+    throw err;
+  }
+  return data;
+}
+
+/* ---------- 로그인 ---------- */
+$("lock-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const pw = $("pw").value;
+  if (!pw) return;
+  $("pw-btn").disabled = true;
+  $("lock-msg").textContent = "";
+  try {
+    const t = await rpc("memo_login", { p_password: pw });
+    if (!t) { $("lock-msg").textContent = "비밀번호가 틀렸습니다."; $("pw").select(); return; }
+    token = t;
+    sessionStorage.setItem("memo_token", t);
+    $("pw").value = "";
+    await openApp();
+  } catch (err) {
+    $("lock-msg").textContent = err.message === "too_many_attempts"
+      ? "시도가 너무 많습니다. 15분 뒤에 다시 해보세요." : "연결에 실패했습니다.";
+  } finally {
+    $("pw-btn").disabled = false;
+  }
+});
+
+function lock(msg) {
+  token = null;
+  sessionStorage.removeItem("memo_token");
+  memos = []; current = null; dirty = false;
+  $("app").hidden = true;
+  $("lock").hidden = false;
+  $("lock-msg").textContent = msg || "";
+  $("pw").focus();
+}
+
+$("logout").addEventListener("click", async () => {
+  await flush();
+  const t = token;
+  lock();
+  try { await rpc("memo_logout", { p_token: t }); } catch {}
+});
+
+async function openApp() {
+  memos = await rpc("memo_list", { p_token: token });
+  $("lock").hidden = true;
+  $("app").hidden = false;
+  renderList();
+  showEditor(null);
+}
+
+/* ---------- 목록 ---------- */
+function preview(m) {
+  return (m.content || "").replace(/\s+/g, " ").trim().slice(0, 80) || "내용 없음";
+}
+function fmt(ts) {
+  const d = new Date(ts), now = new Date();
+  return d.toDateString() === now.toDateString()
+    ? d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleDateString("ko-KR", { month: "short", day: "numeric" });
+}
+function renderList() {
+  const q = $("search").value.trim().toLowerCase();
+  const list = $("list");
+  list.innerHTML = "";
+  const shown = memos.filter(m => !q || (m.title + " " + m.content).toLowerCase().includes(q));
+  if (!shown.length) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = q ? "검색 결과가 없습니다" : "아직 메모가 없습니다";
+    list.appendChild(li);
+    return;
+  }
+  for (const m of shown) {
+    const li = document.createElement("li");
+    if (current && current.id === m.id) li.className = "active";
+    const t = document.createElement("div"); t.className = "t"; t.textContent = m.title || "제목 없음";
+    const s = document.createElement("div"); s.className = "s"; s.textContent = fmt(m.updated_at) + " · " + preview(m);
+    li.append(t, s);
+    li.addEventListener("click", () => select(m.id));
+    list.appendChild(li);
+  }
+}
+$("search").addEventListener("input", renderList);
+
+/* ---------- 편집 ---------- */
+function showEditor(m) {
+  current = m;
+  const has = !!m;
+  $("blank").hidden = has;
+  $("title").hidden = !has;
+  $("content").hidden = !has;
+  $("del").hidden = !has;
+  $("app").classList.toggle("editing", has);
+  $("status").textContent = has ? "저장됨" : "";
+  if (has) { $("title").value = m.title; $("content").value = m.content; }
+  renderList();
+}
+
+async function select(id) {
+  await flush();
+  const m = memos.find(x => x.id === id);
+  if (m) { showEditor(m); $("content").focus(); }
+}
+
+$("new").addEventListener("click", async () => {
+  await flush();
+  try {
+    const m = await rpc("memo_save", { p_token: token, p_id: null, p_title: "", p_content: "" });
+    memos.unshift(m);
+    showEditor(m);
+    $("title").focus();
+  } catch { $("status").textContent = "만들기 실패"; }
+});
+
+function onEdit() {
+  if (!current) return;
+  dirty = true;
+  $("status").textContent = "입력 중…";
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 800);
+}
+$("title").addEventListener("input", onEdit);
+$("content").addEventListener("input", onEdit);
+
+function flush() {
+  clearTimeout(saveTimer);
+  if (!dirty || !current) return saving;
+  dirty = false;
+  const target = current;
+  const title = $("title").value, content = $("content").value;
+  $("status").textContent = "저장 중…";
+  saving = saving.then(async () => {
+    try {
+      const m = await rpc("memo_save", { p_token: token, p_id: target.id, p_title: title, p_content: content });
+      Object.assign(target, m);
+      memos.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+      if (current === target && !dirty) $("status").textContent = "저장됨";
+      renderList();
+    } catch (err) {
+      if (current === target) { dirty = true; $("status").textContent = "저장 실패 — 다시 시도 중"; saveTimer = setTimeout(flush, 3000); }
+    }
+  });
+  return saving;
+}
+
+$("del").addEventListener("click", async () => {
+  if (!current || !confirm("이 메모를 삭제할까요?")) return;
+  const target = current;
+  clearTimeout(saveTimer); dirty = false;
+  try {
+    await rpc("memo_delete", { p_token: token, p_id: target.id });
+    memos = memos.filter(m => m.id !== target.id);
+    showEditor(null);
+  } catch { $("status").textContent = "삭제 실패"; }
+});
+
+$("back").addEventListener("click", async () => { await flush(); showEditor(null); });
+
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); flush(); }
+});
+window.addEventListener("beforeunload", (e) => { if (dirty) { flush(); e.preventDefault(); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
+
+/* ---------- 시작 ---------- */
+if (token) openApp().catch(() => lock()); else $("pw").focus();
+</script>
+</body>
+</html>
