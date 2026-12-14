@@ -72,7 +72,7 @@ test("lock screen starts loading the editor script", async () => {
   await page.goto(base);
   await page.waitForSelector("#lock:not([hidden])");
   await sleep(300);
-  assert.ok(seen.some((u) => u.includes("uicdn.toast.com/editor/3.2.3/toastui-editor-all.min.js")));
+  assert.ok(seen.some((u) => u.startsWith(base + "vendor/toastui-editor-3.2.3/toastui-editor-all.min.js")));
   await context.close();
 });
 
@@ -113,7 +113,7 @@ test("opening an old plain-text memo does not rewrite it", async () => {
 
 test("falls back to a plain textarea when the editor CDN fails", async () => {
   const m = await makeMemo("[TEST] 대체 편집", "원래 내용");
-  const page = await openApp({ route: (p) => p.route("**/uicdn.toast.com/**", (r) => r.abort()) });
+  const page = await openApp({ route: (p) => p.route("**/vendor/toastui-editor-3.2.3/**", (r) => r.abort()) });
   await page.click(`#list [data-id="${m.id}"]`);
   await page.waitForSelector("#fallback:not([hidden])");
   assert.ok(await page.isVisible("#notice"));
@@ -267,5 +267,90 @@ test("export downloads memo-YYYYMMDD.md with live memos", async () => {
   const text = await (await import("node:fs/promises")).readFile(await dl.path(), "utf8");
   assert.match(text, /# \[TEST\] 내보내기 대상/);
   assert.match(text, /내보낼 본문/);
+  await page.context().close();
+});
+
+/* ---------- 최종 검토에서 나온 수정: 저장 실패 시 내용 보호 ---------- */
+
+test("failed save blocks switching memos and retries later", async () => {
+  const a = await makeMemo("[TEST] 실패 A", "에이");
+  const b = await makeMemo("[TEST] 실패 B", "비");
+  const page = await openApp();
+  await page.click(`#list [data-id="${a.id}"]`);
+  await page.route("**/rest/v1/rpc/memo_save", (r) => r.abort());
+  await page.click(editorBody);
+  await page.keyboard.press("End");
+  await page.keyboard.insertText(" 잃으면 안 됨");
+  await page.click(`#list [data-id="${b.id}"]`);
+  await sleep(300);
+  assert.equal(await page.evaluate(() => window.__memo.currentId()), a.id);
+  assert.match(await page.textContent("#status"), /저장/);
+  await page.unroute("**/rest/v1/rpc/memo_save");
+  await page.waitForFunction(() => /저장됨/.test(document.getElementById("status").textContent), null, { timeout: 8000 });
+  assert.equal((await getMemo(a.id)).content, "에이 잃으면 안 됨");
+  await page.context().close();
+});
+
+test("locking with an unsaved failed edit keeps a draft", async () => {
+  const a = await makeMemo("[TEST] 잠금 초안", "처음");
+  const page = await openApp();
+  await page.click(`#list [data-id="${a.id}"]`);
+  await page.route("**/rest/v1/rpc/memo_save", (r) => r.abort());
+  // 공용 테스트 토큰이 진짜로 로그아웃되지 않게 막는다
+  await page.route("**/rest/v1/rpc/memo_logout", (r) => r.fulfill({ status: 204, body: "" }));
+  await page.click(editorBody);
+  await page.keyboard.press("End");
+  await page.keyboard.insertText(" 초안");
+  await page.click("#logout");
+  await page.waitForSelector("#lock:not([hidden])");
+  const draft = JSON.parse(await page.evaluate(() => sessionStorage.getItem("memo_draft")));
+  assert.equal(draft.id, a.id);
+  assert.equal(draft.content, "처음 초안");
+  await page.context().close();
+});
+
+test("401 draft includes text typed while the save was in flight", async () => {
+  const a = await makeMemo("[TEST] 진행 중 입력", "처음");
+  const page = await openApp();
+  await page.click(`#list [data-id="${a.id}"]`);
+  await page.route("**/rest/v1/rpc/memo_save", async (r) => {
+    await sleep(1500);
+    r.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ message: "unauthorized" }) });
+  });
+  await page.click(editorBody);
+  await page.keyboard.press("End");
+  await page.keyboard.insertText(" 하나");
+  await sleep(1100); // 0.8초 뒤 저장 요청이 나가고 서버 응답을 기다리는 중
+  await page.keyboard.insertText(" 둘");
+  await page.waitForSelector("#lock:not([hidden])", { timeout: 5000 });
+  const draft = JSON.parse(await page.evaluate(() => sessionStorage.getItem("memo_draft")));
+  assert.equal(draft.content, "처음 하나 둘");
+  await page.context().close();
+});
+
+test("closing the tab with a pending draft asks before leaving", async () => {
+  const a = await makeMemo("[TEST] 닫기 경고", "처음");
+  const page = await openApp();
+  await page.click(`#list [data-id="${a.id}"]`);
+  await page.route("**/rest/v1/rpc/memo_save", (r) => r.fulfill({
+    status: 401, contentType: "application/json", body: JSON.stringify({ message: "unauthorized" }) }));
+  await page.click(editorBody);
+  await page.keyboard.press("End");
+  await page.keyboard.insertText(" 고침");
+  await page.waitForSelector("#lock:not([hidden])", { timeout: 5000 });
+  let asked = false;
+  page.on("dialog", (d) => { if (d.type() === "beforeunload") asked = true; d.dismiss().catch(() => {}); });
+  await page.close({ runBeforeUnload: true });
+  await sleep(500);
+  assert.equal(asked, true);
+  await page.context().close();
+});
+
+test("editor files come from this site, not a third-party CDN", async () => {
+  const page = await openApp();
+  const urls = await page.$$eval("script[src], link[href]", (els) => els.map((e) => e.src || e.href));
+  assert.ok(urls.length >= 4, JSON.stringify(urls));
+  for (const u of urls) assert.ok(u.startsWith(base), u);
+  assert.ok(await page.evaluate(() => !!window.__memo.editor));
   await page.context().close();
 });

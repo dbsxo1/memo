@@ -6,11 +6,11 @@
 <meta name="robots" content="noindex, nofollow">
 <title>메모</title>
 <!-- 편집기 파일은 화면을 막지 않게 받고, 비밀번호를 치는 동안 미리 불러온다 -->
-<link rel="stylesheet" href="https://uicdn.toast.com/editor/3.2.3/toastui-editor.min.css" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="https://uicdn.toast.com/editor/3.2.3/theme/toastui-editor-dark.min.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="vendor/toastui-editor-3.2.3/toastui-editor.min.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="vendor/toastui-editor-3.2.3/theme/toastui-editor-dark.min.css" media="print" onload="this.media='all'">
 <script>
   window.__editorReady = new Promise((resolve) => {
-    const CDN = "https://uicdn.toast.com/editor/3.2.3/";
+    const CDN = "vendor/toastui-editor-3.2.3/";
     const load = (src) => new Promise((ok, fail) => {
       const s = document.createElement("script");
       s.src = CDN + src; s.onload = ok; s.onerror = fail;
@@ -269,15 +269,20 @@ let dirty = false;
 let loading = false;
 let saveTimer = null;
 let saving = Promise.resolve();
+let pending = 0;             // 서버로 가는 중인 저장 수
+let lastSaveFailed = false;
 let editor = null;
 let editorTried = false;
 
 /* ---------- 서버 ---------- */
 async function rpc(name, body) {
+  const payload = JSON.stringify(body);
   const res = await fetch(API + name, {
     method: "POST",
     headers: { apikey: KEY, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body: payload,
+    // 탭을 닫는 순간의 저장도 끝까지 보내지도록 (keepalive는 64KB 제한)
+    keepalive: name === "memo_save" && payload.length < 60000,
   });
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
@@ -311,7 +316,15 @@ $("lock-form").addEventListener("submit", async (e) => {
   }
 });
 
+// 저장되지 않은 내용이 있으면 탭 안에 초안으로 남겨 두고, 다음 로그인 때 다시 저장한다
+function keepDraft() {
+  if (!current || current.deleted_at || !baseline) return;
+  if (!dirty && pending === 0) return;
+  sessionStorage.setItem("memo_draft", JSON.stringify({ id: current.id, title: $("title").value, content: getContent() }));
+}
+
 function lock(msg) {
+  keepDraft();
   token = null;
   sessionStorage.removeItem("memo_token");
   clearTimeout(saveTimer);
@@ -469,7 +482,7 @@ function render() {
 }
 
 async function setView(v) {
-  await flush();
+  if (!(await leave())) return;
   view = v;
   $("search").value = "";
   if (current && !filterMemos(memos, { view }).some((m) => m.id === current.id)) showEditor(null);
@@ -513,7 +526,8 @@ function showEditor(m) {
 }
 
 async function select(id) {
-  await flush();
+  if (current && current.id === id) return;
+  if (!(await leave())) return;
   const m = memos.find((x) => x.id === id);
   if (!m) return;
   showEditor(m);
@@ -521,7 +535,7 @@ async function select(id) {
 }
 
 async function newMemo() {
-  await flush();
+  if (!(await leave())) return;
   try {
     const m = await rpc("memo_save", { p_token: token, p_id: null, p_title: "", p_content: "" });
     memos.unshift(m);
@@ -555,9 +569,11 @@ function flush() {
   const target = current;
   const title = $("title").value, content = getContent();
   $("status").textContent = "저장 중…";
+  pending++;
   saving = saving.then(async () => {
     try {
       const m = await rpc("memo_save", { p_token: token, p_id: target.id, p_title: title, p_content: content });
+      lastSaveFailed = false;
       Object.assign(target, m);
       if (current === target) {
         baseline = { title, content };
@@ -566,17 +582,34 @@ function flush() {
       render();
     } catch (err) {
       if (err.message === "unauthorized") {
-        sessionStorage.setItem("memo_draft", JSON.stringify({ id: target.id, title, content }));
+        // lock()이 화면의 최신 내용으로 초안을 이미 남겼으면 그대로 둔다
+        if (!sessionStorage.getItem("memo_draft"))
+          sessionStorage.setItem("memo_draft", JSON.stringify({ id: target.id, title, content }));
         return;
       }
+      lastSaveFailed = true;
       if (current === target) {
         dirty = true;
         $("status").textContent = "저장 실패 — 다시 시도 중";
         saveTimer = setTimeout(flush, 3000);
       }
+    } finally {
+      pending--;
     }
   });
   return saving;
+}
+
+// 다른 메모나 화면으로 넘어가기 전에 저장을 끝낸다. 저장하지 못했으면 넘어가지 않는다.
+async function leave() {
+  for (let i = 0; i < 3; i++) {
+    await flush();
+    if (!current || (!dirty && pending === 0)) return true;
+    if (lastSaveFailed) break;
+  }
+  if (!current || (!dirty && pending === 0)) return true;
+  $("status").textContent = "저장하지 못했습니다 — 연결을 확인해 주세요 (다시 시도 중)";
+  return false;
 }
 
 /* ---------- 고정 · 휴지통 ---------- */
@@ -601,7 +634,7 @@ document.addEventListener("click", (e) => { if (!$("menu").hidden && !$("menu").
 
 $("del").addEventListener("click", async () => {
   if (!current) return;
-  await flush();
+  if (!(await leave())) return;
   const target = current;
   try {
     const m = await rpc("memo_trash", { p_token: token, p_id: target.id });
@@ -645,7 +678,7 @@ $("export").addEventListener("click", async () => {
 });
 
 /* ---------- 이동 · 단축키 ---------- */
-$("back").addEventListener("click", async () => { await flush(); showEditor(null); });
+$("back").addEventListener("click", async () => { if (await leave()) showEditor(null); });
 
 window.addEventListener("keydown", (e) => {
   if ($("app").hidden) return;
@@ -655,7 +688,9 @@ window.addEventListener("keydown", (e) => {
   else if (mod && !e.altKey && k === "k") { e.preventDefault(); $("search").focus(); $("search").select(); }
   else if (mod && (e.altKey || !e.shiftKey) && (k === "n" || e.code === "KeyN")) { e.preventDefault(); newMemo(); }
 }, true);
-window.addEventListener("beforeunload", (e) => { if (dirty) { flush(); e.preventDefault(); } });
+window.addEventListener("beforeunload", (e) => {
+  if (dirty || pending > 0 || sessionStorage.getItem("memo_draft")) { flush(); e.preventDefault(); e.returnValue = ""; }
+});
 document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
 
 /* ---------- 시작 ---------- */
