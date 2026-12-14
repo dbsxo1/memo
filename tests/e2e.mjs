@@ -168,3 +168,104 @@ test("dark mode uses the editor dark theme", async () => {
   assert.ok(await page.$("#editor .toastui-editor-dark"));
   await page.context().close();
 });
+
+/* ---------- Task 5: 핀 · 태그 · 휴지통 · 단축키 · 내보내기 ---------- */
+
+test("pin puts a memo in the pinned view and at the top", async () => {
+  const a = await makeMemo("[TEST] 핀 대상", "핀");
+  await sleep(50);
+  await makeMemo("[TEST] 더 새 메모", "새");
+  const page = await openApp();
+  await page.click(`#list [data-id="${a.id}"]`);
+  await page.click("#pin");
+  await page.waitForSelector(`#list li:first-child[data-id="${a.id}"]`);
+  assert.equal((await getMemo(a.id)).pinned, true);
+  await page.click('#nav [data-view="pinned"]');
+  const ids = await page.$$eval("#list li[data-id]", (els) => els.map((e) => e.dataset.id));
+  assert.ok(ids.includes(a.id));
+  for (const id of ids) assert.equal((await getMemo(id)).pinned, true);
+  await page.context().close();
+});
+
+test("typing a #tag adds it to the sidebar and filters by it", async () => {
+  const m = await makeMemo("[TEST] 태그", "내용");
+  const page = await openApp();
+  await page.click(`#list [data-id="${m.id}"]`);
+  await page.click(editorBody);
+  await page.keyboard.press("End");
+  await page.keyboard.insertText(" #테스트태그");
+  await sleep(1500);
+  const tagBtn = '#nav [data-view="tag:테스트태그"]';
+  await page.waitForSelector(tagBtn);
+  assert.match(await page.textContent(tagBtn), /테스트태그\s*1/);
+  await page.click(tagBtn);
+  const ids = await page.$$eval("#list li[data-id]", (els) => els.map((e) => e.dataset.id));
+  assert.deepEqual(ids, [m.id]);
+  await page.context().close();
+});
+
+test("trash hides a memo everywhere, restore brings it back, purge deletes it", async () => {
+  const m = await makeMemo("[TEST] 휴지통행", "본문 #휴지통태그");
+  const page = await openApp();
+  await page.click(`#list [data-id="${m.id}"]`);
+  await page.click("#more");
+  await page.click("#del");
+  await page.waitForSelector(`#list [data-id="${m.id}"]`, { state: "detached" });
+  assert.ok((await getMemo(m.id)).deleted_at);
+  assert.equal(await page.$('#nav [data-view="tag:휴지통태그"]'), null);
+  await page.fill("#search", "휴지통행");
+  assert.equal(await page.$(`#list [data-id="${m.id}"]`), null);
+  await page.fill("#search", "");
+  // 내보내기에도 없음
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#export")]);
+  const text = await (await import("node:fs/promises")).readFile(await dl.path(), "utf8");
+  assert.ok(!text.includes("[TEST] 휴지통행"));
+  // 휴지통에서 되살리기
+  await page.click('#nav [data-view="trash"]');
+  await page.click(`#list [data-id="${m.id}"]`);
+  await page.waitForSelector("#trash-banner:not([hidden])");
+  await page.click("#restore2");
+  await page.waitForSelector("#trash-banner", { state: "hidden" });
+  assert.equal((await getMemo(m.id)).deleted_at, null);
+  // 다시 버리고 영구 삭제
+  await page.click("#more");
+  await page.click("#del");
+  await page.click('#nav [data-view="trash"]');
+  await page.click(`#list [data-id="${m.id}"]`);
+  page.once("dialog", (d) => d.accept());
+  await page.click("#more");
+  await page.click("#purge");
+  await page.waitForSelector(`#list [data-id="${m.id}"]`, { state: "detached" });
+  assert.equal(await getMemo(m.id), undefined);
+  await page.context().close();
+});
+
+test("keyboard shortcuts: Ctrl+K search, Ctrl+Alt+N new memo, Ctrl+S save", async () => {
+  const page = await openApp();
+  await page.keyboard.press("Control+k");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "search");
+  const before = await page.$$eval("#list li[data-id]", (els) => els.length);
+  await page.keyboard.press("Control+Alt+n");
+  await page.waitForFunction((n) => document.querySelectorAll("#list li[data-id]").length === n + 1, before);
+  const id = await page.evaluate(() => window.__memo.currentId());
+  created.push(id);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "title");
+  await page.keyboard.insertText("[TEST] 단축키");
+  await page.keyboard.press("Control+s");
+  await sleep(700);
+  assert.equal((await getMemo(id)).title, "[TEST] 단축키");
+  await page.context().close();
+});
+
+test("export downloads memo-YYYYMMDD.md with live memos", async () => {
+  await makeMemo("[TEST] 내보내기 대상", "내보낼 본문");
+  const page = await openApp();
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#export")]);
+  const d = new Date();
+  const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+  assert.equal(dl.suggestedFilename(), `memo-${ymd}.md`);
+  const text = await (await import("node:fs/promises")).readFile(await dl.path(), "utf8");
+  assert.match(text, /# \[TEST\] 내보내기 대상/);
+  assert.match(text, /내보낼 본문/);
+  await page.context().close();
+});
