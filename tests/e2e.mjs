@@ -69,6 +69,13 @@ async function makeMemo(title, content) {
 }
 const getMemo = async (id) => (await rpc("memo_list", T)).find((x) => x.id === id);
 const editorBody = "#editor .toastui-editor-ww-container .ProseMirror";
+// 서버 응답이 느릴 때를 견디도록 조건이 맞을 때까지 DB를 다시 읽는다
+async function until(fn, ms = 6000) {
+  const end = Date.now() + ms;
+  let v;
+  while (Date.now() < end) { v = await fn(); if (v) return v; await sleep(250); }
+  return v;
+}
 
 test("lock screen starts loading the editor script", async () => {
   const context = await browser.newContext();
@@ -258,7 +265,7 @@ test("keyboard shortcuts: Ctrl+K search, Ctrl+Alt+N new memo, Ctrl+S save", asyn
   assert.equal(await page.evaluate(() => document.activeElement.id), "title");
   await page.keyboard.insertText("[TEST] 단축키");
   await page.keyboard.press("Control+s");
-  await sleep(700);
+  await until(async () => (await getMemo(id)).title === "[TEST] 단축키", 3000);
   assert.equal((await getMemo(id)).title, "[TEST] 단축키");
   await page.context().close();
 });
@@ -550,7 +557,7 @@ test("move selected memos via picker", async () => {
   await page.click('#ctx [data-act="move"]');
   await page.click(`#picker [data-folder="${f.id}"]`);
   await page.waitForSelector("#picker", { state: "hidden" });
-  await sleep(500);
+  await until(async () => (await getMemo(b.id)).folder_id === f.id);
   assert.equal((await getMemo(a.id)).folder_id, f.id);
   assert.equal((await getMemo(b.id)).folder_id, f.id);
   await page.context().close();
@@ -631,7 +638,7 @@ test("editor more-menu move works", async () => {
   await page.click("#more");
   await page.click("#move");
   await page.click(`#picker [data-folder="${f.id}"]`);
-  await sleep(500);
+  await until(async () => (await getMemo(a.id)).folder_id === f.id);
   assert.equal((await getMemo(a.id)).folder_id, f.id);
   assert.match(await page.textContent("#path"), /\[TEST\] 더보기이동/);
   await page.context().close();
