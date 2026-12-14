@@ -320,7 +320,7 @@
 
 <script type="module">
 import { extractTags, plainToMarkdown, filterMemos, tagCounts, buildExport, exportFileName,
-         buildTree, folderPath, descendantIds, canMoveFolder, deleteImpact } from "./memo-lib.js";
+         buildTree, folderPath, descendantIds, canMoveFolder, deleteImpact, isEmptyMemo } from "./memo-lib.js";
 
 const API = "https://njijkdnpnowcgjbnvdmy.supabase.co/rest/v1/rpc/";
 const KEY = "sb_publishable_hPmG8JdvpcTTJQT5827xCg_2MuGSroE";
@@ -412,7 +412,7 @@ function lock(msg) {
 }
 
 $("logout").addEventListener("click", async () => {
-  await flush();
+  await leave();
   const t = token;
   lock();
   try { await rpc("memo_logout", { p_token: t }); } catch {}
@@ -420,7 +420,9 @@ $("logout").addEventListener("click", async () => {
 
 async function openApp() {
   const [list, fl] = await Promise.all([
-    rpc("memo_list", { p_token: token }), rpc("memo_folder_list", { p_token: token }), setupEditor()]);
+    // 만든 지 10분 넘은 빈 메모를 먼저 정리하고 목록을 받는다 (정리 실패는 무시)
+    rpc("memo_cleanup_empty", { p_token: token }).catch(() => {}).then(() => rpc("memo_list", { p_token: token })),
+    rpc("memo_folder_list", { p_token: token }), setupEditor()]);
   memos = list;
   folders = fl || [];
   $("lock").hidden = true;
@@ -1124,6 +1126,23 @@ function flush() {
       }
       render();
     } catch (err) {
+      if (err.message === "not_found") {
+        // 다른 곳(다른 탭·기기)에서 지워진 메모: 쓰던 내용을 새 메모로 살려 저장한다
+        try {
+          const folderId = folders.some((f) => f.id === target.folder_id) ? target.folder_id : null;
+          const n = await rpc("memo_create", { p_token: token, p_folder_id: folderId });
+          const m = await rpc("memo_save", { p_token: token, p_id: n.id, p_title: title, p_content: content });
+          Object.assign(target, m, { pinned: false, deleted_at: null });
+          lastSaveFailed = false;
+          if (current === target) {
+            baseline = { title, content };
+            if (!dirty) $("status").textContent = "이 메모는 다른 곳에서 지워졌습니다 — 새 메모로 저장함";
+          }
+          toast("이 메모는 다른 곳에서 지워졌습니다. 쓰던 내용을 새 메모로 저장했습니다.");
+          render();
+          return;
+        } catch (e2) { err = e2; }
+      }
       if (err.message === "unauthorized") {
         // lock()이 화면의 최신 내용으로 초안을 이미 남겼으면 그대로 둔다
         if (!sessionStorage.getItem("memo_draft"))
@@ -1147,12 +1166,26 @@ function flush() {
 async function leave() {
   for (let i = 0; i < 3; i++) {
     await flush();
-    if (!current || (!dirty && pending === 0)) return true;
+    if (!current || (!dirty && pending === 0)) return discardIfEmpty();
     if (lastSaveFailed) break;
   }
-  if (!current || (!dirty && pending === 0)) return true;
+  if (!current || (!dirty && pending === 0)) return discardIfEmpty();
   $("status").textContent = "저장하지 못했습니다 — 연결을 확인해 주세요 (다시 시도 중)";
   return false;
+}
+
+// 아무것도 쓰지 않은 메모를 떠나면 휴지통을 거치지 않고 지운다 (서버도 비었는지 다시 확인)
+async function discardIfEmpty() {
+  const m = current;
+  if (!m || m.deleted_at || !isEmptyMemo({ title: $("title").value, content: getContent() })) return true;
+  try {
+    if (await rpc("memo_discard_empty", { p_token: token, p_id: m.id })) {
+      memos = memos.filter((x) => x !== m);
+      selected.delete(m.id);
+      showEditor(null);
+    }
+  } catch {}
+  return true;
 }
 
 /* ---------- 고정 · 휴지통 ---------- */

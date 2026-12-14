@@ -657,3 +657,59 @@ test("right-click outside the list shows the browser menu", async () => {
   assert.ok(await page.$eval("#ctx", (e) => e.hidden));
   await page.context().close();
 });
+
+/* ---------- v3 Task 5: 빈 메모 정리 · 지워진 메모 보호 ---------- */
+test("leaving an empty new memo deletes it", async () => {
+  const other = await makeMemo("[TEST] 옆 메모", "x");
+  const page = await openApp();
+  await page.click("#new");
+  await page.waitForSelector("#doc:not([hidden])");
+  const id = await page.evaluate(() => window.__memo.currentId());
+  await page.click(li(other.id));
+  await page.waitForFunction((id) => !document.querySelector(`#list [data-id="${id}"]`), id);
+  assert.equal(await until(async () => (await getMemo(id)) === undefined), true);
+  await page.context().close();
+});
+
+test("a title typed just before leaving is kept", async () => {
+  const other = await makeMemo("[TEST] 옆 메모2", "x");
+  const page = await openApp();
+  await page.click("#new");
+  await page.waitForSelector("#doc:not([hidden])");
+  const id = await page.evaluate(() => window.__memo.currentId());
+  created.push(id);
+  await page.fill("#title", "[TEST] 빠르게");
+  await page.click(li(other.id));
+  await sleep(1500);
+  const m = await getMemo(id);
+  assert.ok(m);
+  assert.equal(m.title, "[TEST] 빠르게");
+  await page.context().close();
+});
+
+test("login cleanup spares a fresh empty memo", async () => {
+  const m = await rpc("memo_create", { ...T, p_folder_id: null });
+  created.push(m.id);
+  const page = await openApp();
+  await sleep(1000);
+  assert.ok(await getMemo(m.id));
+  await page.context().close();
+});
+
+test("saving a memo deleted elsewhere recreates it", async () => {
+  const m = await makeMemo("[TEST] 다른 곳 삭제", "처음");
+  const page = await openApp();
+  await page.click(li(m.id));
+  await page.waitForSelector(editorBody);
+  await rpc("memo_trash", { ...T, p_id: m.id });
+  await rpc("memo_delete", { ...T, p_id: m.id });
+  await page.click(editorBody);
+  await page.keyboard.press("End");
+  await page.keyboard.insertText(" 추가");
+  await page.waitForFunction(() => /이 메모는 다른 곳에서 지워졌습니다/.test(document.body.textContent), null, { timeout: 8000 });
+  const again = await until(async () => (await rpc("memo_list", T)).find((x) => x.title === "[TEST] 다른 곳 삭제" && x.content === "처음 추가"));
+  assert.ok(again);
+  assert.notEqual(again.id, m.id);
+  created.push(again.id);
+  await page.context().close();
+});
