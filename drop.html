@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>ㄴㅌ 파일 전송</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg: #ffffff; --side: #f7f7f5; --line: #ececea; --line-strong: #dcdcd8;
+    --text: #1f1f1e; --text-2: #4a4a47; --muted: #8f8f8a;
+    --hover: rgba(15, 15, 10, .045); --active: rgba(79, 91, 213, .10);
+    --accent: #4f5bd5; --accent-text: #fff; --danger: #d0453a; --warn-bg: #fff6e5; --warn-text: #8a5a00;
+    --shadow: 0 8px 28px rgba(0,0,0,.10), 0 1px 3px rgba(0,0,0,.06);
+    --radius: 8px;
+    --font: "Pretendard", "Pretendard Variable", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #191919; --side: #202020; --line: #2c2c2c; --line-strong: #3a3a3a;
+      --text: #e8e8e6; --text-2: #c2c2bf; --muted: #85857f;
+      --hover: rgba(255,255,255,.055); --active: rgba(139,147,255,.16);
+      --accent: #8b93ff; --accent-text: #15162b; --danger: #f07167; --warn-bg: #3a2f17; --warn-text: #f2c66d;
+      --shadow: 0 8px 28px rgba(0,0,0,.5), 0 1px 3px rgba(0,0,0,.4);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; margin: 0; }
+  body { font-family: var(--font); background: var(--side); color: var(--text); font-size: 14px; -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; }
+  [hidden] { display: none !important; }
+  svg { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  .wrap { max-width: 720px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+  .logo { font-weight: 800; font-size: 22px; letter-spacing: .02em; text-decoration: none; color: var(--text); }
+  h1 { font-size: 17px; font-weight: 650; margin: 0; flex: 1; }
+  .back { color: var(--muted); font-size: 13px; text-decoration: none; }
+  .back:hover { color: var(--accent); }
+  .note { color: var(--muted); font-size: 12.5px; margin: 0 0 18px; }
+
+  #tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .tab { padding: 7px 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); color: var(--text-2); font-weight: 550; }
+  .tab:hover { border-color: var(--line-strong); }
+  .tab.on { border-color: var(--accent); color: var(--accent); background: var(--active); }
+  .tab .n { margin-left: 6px; font-size: 11.5px; color: var(--muted); font-weight: 400; }
+  #add-session { padding: 7px 12px; border-radius: 8px; border: 1px dashed var(--line-strong); color: var(--muted); }
+  #add-session:hover { color: var(--accent); border-color: var(--accent); }
+
+  .card { background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
+  #zone { margin: 14px; border: 2px dashed var(--line-strong); border-radius: 12px; padding: 34px 16px; text-align: center;
+          color: var(--muted); cursor: pointer; transition: border-color .12s, background .12s; }
+  #zone b { display: block; color: var(--text-2); font-size: 15px; margin-bottom: 4px; }
+  #zone:hover, #zone.over { border-color: var(--accent); background: var(--active); color: var(--text-2); }
+  #zone svg { width: 26px; height: 26px; color: var(--accent); margin-bottom: 8px; }
+  #files { list-style: none; margin: 0; padding: 0 6px 8px; }
+  #files li { display: flex; align-items: center; gap: 10px; padding: 10px 10px; border-top: 1px solid var(--line); }
+  #files li:first-child { border-top: 0; }
+  .fmeta { flex: 1; min-width: 0; }
+  .fname { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fsub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .fsub .soon { color: var(--danger); }
+  .btn { padding: 6px 11px; border-radius: 7px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .btn.dl { background: var(--accent); color: var(--accent-text); }
+  .btn.del { color: var(--danger); }
+  .btn.del:hover { background: var(--hover); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .bar { height: 4px; border-radius: 2px; background: var(--line); margin-top: 6px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .empty { color: var(--muted); text-align: center; padding: 6px 10px 18px; }
+  #msg { min-height: 18px; margin: 10px 2px 0; font-size: 13px; color: var(--danger); }
+  @media (max-width: 520px) { .wrap { padding: 18px 12px 40px; } #zone { padding: 26px 12px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="logo" href="./">ㄴㅌ</a>
+    <h1>파일 전송</h1>
+    <a class="back" href="./">메모로 →</a>
+  </header>
+  <p class="note">비밀번호 없이 누구나 볼 수 있습니다 · 파일은 올린 지 30분 뒤 자동 삭제 · 한 파일 50MB까지</p>
+
+  <div id="tabs"></div>
+  <div class="card">
+    <div id="zone" tabindex="0" role="button">
+      <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
+      <b>파일을 여기로 끌어 놓거나 눌러서 고르세요</b>
+      <span id="zone-sub">여러 개 한 번에 가능</span>
+    </div>
+    <input id="pick" type="file" multiple hidden>
+    <ul id="files"></ul>
+  </div>
+  <p id="msg"></p>
+</div>
+
+<script type="module">
+const BASE = "https://njijkdnpnowcgjbnvdmy.supabase.co";
+const KEY = "sb_publishable_hPmG8JdvpcTTJQT5827xCg_2MuGSroE";
+const MAX = 50 * 1024 * 1024;
+const $ = (id) => document.getElementById(id);
+
+let sessions = [];
+let currentId = localStorage.getItem("memo_drop_session");
+const uploads = new Map();   // 임시 id -> { name, size, sessionId, pct }
+
+async function rpc(name, body = {}) {
+  const r = await fetch(`${BASE}/rest/v1/rpc/${name}`, {
+    method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const t = await r.text();
+  const d = t ? JSON.parse(t) : null;
+  if (!r.ok) throw new Error((d && d.message) || "error");
+  return d;
+}
+
+function size(n) {
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+  return (n / 1024 / 1024).toFixed(1) + " MB";
+}
+function left(ts) {
+  const s = Math.max(0, Math.round((new Date(ts) - Date.now()) / 1000));
+  if (s >= 60) return { text: Math.ceil(s / 60) + "분 남음", soon: s < 300 };
+  return { text: s + "초 남음", soon: true };
+}
+function say(t) { $("msg").textContent = t || ""; }
+
+async function load() {
+  try {
+    sessions = await rpc("memo_drop_list");
+    if (!sessions.length) { await rpc("memo_drop_session_new"); sessions = await rpc("memo_drop_list"); }
+    if (!sessions.some((s) => s.id === currentId)) currentId = sessions[0].id;
+    localStorage.setItem("memo_drop_session", currentId);
+    render();
+  } catch { say("서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요."); }
+}
+
+function render() {
+  const tabs = $("tabs");
+  tabs.innerHTML = "";
+  for (const s of sessions) {
+    const b = document.createElement("button");
+    b.className = "tab" + (s.id === currentId ? " on" : "");
+    b.dataset.session = s.id;
+    b.textContent = "세션_" + s.num;
+    const n = document.createElement("span"); n.className = "n"; n.textContent = s.files.length; b.append(n);
+    b.addEventListener("click", () => { currentId = s.id; localStorage.setItem("memo_drop_session", s.id); render(); });
+    tabs.append(b);
+  }
+  const add = document.createElement("button");
+  add.id = "add-session"; add.textContent = "+ 세션 추가";
+  add.addEventListener("click", async () => {
+    try { const s = await rpc("memo_drop_session_new"); currentId = s.id; await load(); }
+    catch (e) { say(e.message === "too_many_sessions" ? "세션은 20개까지 만들 수 있습니다." : "세션을 만들지 못했습니다."); }
+  });
+  tabs.append(add);
+
+  const cur = sessions.find((s) => s.id === currentId);
+  const list = $("files");
+  list.innerHTML = "";
+  for (const [key, u] of uploads) {
+    if (u.sessionId !== currentId) continue;
+    const li = document.createElement("li");
+    li.dataset.upload = key;
+    li.innerHTML = `<div class="fmeta"><div class="fname"></div><div class="fsub"></div><div class="bar"><i></i></div></div>`;
+    li.querySelector(".fname").textContent = u.name;
+    li.querySelector(".fsub").textContent = `${size(u.size)} · 올리는 중 ${u.pct}%`;
+    li.querySelector(".bar i").style.width = u.pct + "%";
+    list.append(li);
+  }
+  for (const f of cur ? cur.files : []) {
+    const li = document.createElement("li");
+    li.dataset.file = f.id;
+    li.innerHTML = `<div class="fmeta"><div class="fname"></div><div class="fsub"><span class="sz"></span> · <span class="ttl"></span></div></div>
+      <button class="btn dl">다운로드</button><button class="btn del">삭제</button>`;
+    li.querySelector(".fname").textContent = f.name;
+    li.querySelector(".fname").title = f.name;
+    li.querySelector(".sz").textContent = size(f.size);
+    const l = left(f.expires_at);
+    const ttl = li.querySelector(".ttl");
+    ttl.textContent = l.text; ttl.className = "ttl" + (l.soon ? " soon" : ""); ttl.dataset.exp = f.expires_at;
+    li.querySelector(".dl").addEventListener("click", (e) => download(f, e.currentTarget));
+    li.querySelector(".del").addEventListener("click", (e) => remove(f, e.currentTarget));
+    list.append(li);
+  }
+  if (!list.children.length) {
+    const li = document.createElement("li"); li.className = "empty"; li.textContent = "아직 파일이 없습니다"; list.append(li);
+  }
+}
+
+// 한글 이름이 그대로 저장되도록 받은 내용을 이 페이지에서 이름을 붙여 저장한다
+async function download(f, btn) {
+  btn.disabled = true;
+  const label = btn.textContent;
+  try {
+    const r = await fetch(`${BASE}/storage/v1/object/sign/memo-drop/${f.path}`, {
+      method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 300 }),
+    });
+    if (!r.ok) throw new Error();
+    const { signedURL } = await r.json();
+    const res = await fetch(`${BASE}/storage/v1${signedURL}`);
+    if (!res.ok || !res.body) throw new Error();
+    const total = Number(res.headers.get("content-length")) || f.size;
+    const reader = res.body.getReader();
+    const parts = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value); got += value.length;
+      btn.textContent = `받는 중 ${Math.min(99, Math.round(got / total * 100))}%`;
+    }
+    const url = URL.createObjectURL(new Blob(parts));
+    const a = document.createElement("a");
+    a.href = url; a.download = f.name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    say("");
+  } catch { say("다운로드하지 못했습니다. 시간이 지나 지워졌을 수 있습니다."); load(); }
+  finally { btn.disabled = false; btn.textContent = label; }
+}
+
+async function remove(f, btn) {
+  btn.disabled = true;
+  try {
+    const path = await rpc("memo_drop_file_delete", { p_id: f.id });
+    if (path) await fetch(`${BASE}/storage/v1/object/memo-drop`, {
+      method: "DELETE", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ prefixes: [path] }),
+    });
+    say("");
+  } catch { say("삭제하지 못했습니다."); }
+  await load();
+}
+
+function upload(file) {
+  const sessionId = currentId;
+  if (file.size > MAX) { say(`'${file.name}'은 50MB가 넘어서 올릴 수 없습니다.`); return Promise.resolve(); }
+  const key = Math.random().toString(36).slice(2);
+  uploads.set(key, { name: file.name, size: file.size, sessionId, pct: 0 });
+  render();
+  return (async () => {
+    try {
+      const { path } = await rpc("memo_drop_file_new", { p_session: sessionId, p_name: file.name.slice(0, 200), p_size: file.size });
+      await new Promise((ok, fail) => {
+        const x = new XMLHttpRequest();
+        x.open("POST", `${BASE}/storage/v1/object/memo-drop/${path}`);
+        x.setRequestHeader("apikey", KEY);
+        x.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+        x.upload.onprogress = (e) => {
+          if (!e.lengthComputable) return;
+          const u = uploads.get(key); u.pct = Math.round(e.loaded / e.total * 100);
+          const li = document.querySelector(`[data-upload="${key}"]`);
+          if (li) { li.querySelector(".bar i").style.width = u.pct + "%"; li.querySelector(".fsub").textContent = `${size(u.size)} · 올리는 중 ${u.pct}%`; }
+        };
+        x.onload = () => (x.status >= 200 && x.status < 300 ? ok() : fail(new Error(x.status)));
+        x.onerror = () => fail(new Error("network"));
+        x.send(file);
+      });
+      say("");
+    } catch { say(`'${file.name}'을 올리지 못했습니다.`); }
+    finally { uploads.delete(key); }
+  })();
+}
+
+async function uploadAll(files) {
+  files = [...files];
+  if (!files.length) return;
+  await ready;   // 세션 목록을 불러오기 전에 넣은 파일도 버리지 않는다
+  if (!currentId) { say("세션을 불러오지 못해 올릴 수 없습니다. 새로고침해 주세요."); return; }
+  await Promise.all(files.map(upload));
+  await load();
+}
+
+// 화면 어디에 놓아도 지금 세션에 올린다
+let depth = 0;
+addEventListener("dragenter", (e) => { if (e.dataTransfer.types.includes("Files")) { depth++; $("zone").classList.add("over"); } });
+addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; $("zone").classList.remove("over"); } });
+addEventListener("dragover", (e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); });
+addEventListener("drop", (e) => {
+  e.preventDefault(); depth = 0; $("zone").classList.remove("over");
+  if (e.dataTransfer.files.length) uploadAll(e.dataTransfer.files);
+});
+$("zone").addEventListener("click", () => $("pick").click());
+$("zone").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("pick").click(); } });
+$("pick").addEventListener("change", () => { const fs = [...$("pick").files]; $("pick").value = ""; uploadAll(fs); });
+
+// 남은 시간은 매초, 목록은 다른 컴퓨터에서 올린 것을 보려고 5초마다 새로
+setInterval(() => {
+  for (const el of document.querySelectorAll(".ttl[data-exp]")) {
+    const l = left(el.dataset.exp);
+    el.textContent = l.text; el.className = "ttl" + (l.soon ? " soon" : "");
+    if (new Date(el.dataset.exp) <= Date.now()) el.closest("li").remove();
+  }
+}, 1000);
+setInterval(() => { if (!document.hidden && !uploads.size) load(); }, 5000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+const ready = load();
+</script>
+</body>
+</html>

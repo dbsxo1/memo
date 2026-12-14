@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>메모</title>
+<title>ㄴㅌ</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <!-- 편집기 파일은 화면을 막지 않게 받고, 비밀번호를 치는 동안 미리 불러온다 -->
 <link rel="stylesheet" href="vendor/toastui-editor-3.2.3/toastui-editor.min.css" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="vendor/toastui-editor-3.2.3/theme/toastui-editor-dark.min.css" media="print" onload="this.media='all'">
@@ -61,6 +62,12 @@
   .lock-icon { width: 40px; height: 40px; border-radius: 10px; background: var(--active); color: var(--accent);
                display: grid; place-items: center; margin-bottom: 16px; }
   .lock-icon svg { width: 20px; height: 20px; }
+  .logo-text { font-weight: 800; letter-spacing: .02em; }
+  #lock h1.logo-text { font-size: 28px; margin-bottom: 6px; }
+  .brand.logo-text { font-size: 17px; padding-left: 10px; }
+  #drop-link { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 14px; padding: 9px;
+               border-top: 1px solid var(--line); color: var(--text-2); font-size: 13px; text-decoration: none; }
+  #drop-link:hover { color: var(--accent); }
   #lock h1 { font-size: 18px; font-weight: 650; margin: 0 0 4px; letter-spacing: -.01em; }
   #lock .sub { color: var(--muted); margin: 0 0 20px; font-size: 13px; }
   #pw { width: 100%; padding: 10px 12px; font-size: 15px; border: 1px solid var(--line-strong);
@@ -195,18 +202,18 @@
 
 <section id="lock">
   <form id="lock-form" autocomplete="off">
-    <div class="lock-icon"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
-    <h1>메모</h1>
+    <h1 class="logo-text">ㄴㅌ</h1>
     <p class="sub">비밀번호를 입력하면 열립니다</p>
     <input id="pw" type="password" placeholder="비밀번호" autofocus>
     <button id="pw-btn" type="submit">열기</button>
     <p id="lock-msg"></p>
+    <a id="drop-link" href="drop.html"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>파일 전송</a>
   </form>
 </section>
 
 <div id="app" hidden>
   <aside id="side">
-    <div class="brand"><span class="dot">M</span>메모</div>
+    <div class="brand logo-text">ㄴㅌ</div>
     <div class="search-box">
       <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="search" type="search" placeholder="검색" autocomplete="off">
