@@ -100,6 +100,36 @@
   #nav { display: flex; flex-direction: column; gap: 1px; overflow-y: auto; min-height: 0; flex: 1; }
   .side-bottom { border-top: 1px solid var(--line); padding-top: 6px; display: flex; flex-direction: column; gap: 1px; }
 
+  /* 폴더 */
+  .folder-head { display: flex; align-items: center; border-radius: 6px; }
+  .folder-head span { flex: 1; }
+  #folder-add { width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; color: var(--muted); margin-right: 2px; }
+  #folder-add:hover { background: var(--hover); color: var(--text); }
+  #folder-add svg { width: 14px; height: 14px; }
+  .nav-item.folder { cursor: pointer; user-select: none; gap: 6px; }
+  .nav-item .fname, .nav-item .fpath { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .nav-item .fpath { display: none; }
+  .twisty, .twisty-pad { width: 16px; height: 16px; flex: none; display: grid; place-items: center; border-radius: 4px; color: var(--muted); }
+  .twisty:hover { background: var(--active); color: var(--text); }
+  .twisty svg { width: 12px; height: 12px; transition: transform .12s; }
+  .twisty.closed svg { transform: rotate(-90deg); }
+  .drop-ok { background: color-mix(in srgb, var(--accent) 16%, transparent) !important; box-shadow: inset 0 0 0 1px var(--accent); }
+  input.folder-name-edit { width: 100%; font: inherit; font-size: 13.5px; padding: 5px 8px; border: 1px solid var(--accent);
+                           border-radius: 6px; outline: none; background: var(--bg); color: var(--text); }
+  #path { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+  #path:not(:empty)::after { content: "·"; margin: 0 6px; color: var(--muted); }
+
+  /* 공용 우클릭 메뉴 · 알림 */
+  #ctx { position: fixed; z-index: 50; min-width: 180px; background: var(--bg); border: 1px solid var(--line);
+         border-radius: 10px; box-shadow: var(--shadow); padding: 4px; }
+  #ctx button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border-radius: 6px; text-align: left; font-size: 13.5px; }
+  #ctx button:hover, #ctx button:focus-visible { background: var(--hover); outline: none; }
+  #ctx .danger { color: var(--danger); }
+  #ctx hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
+  #ctx .ctx-title { font-size: 11.5px; color: var(--muted); padding: 5px 10px 3px; font-weight: 600; }
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; background: var(--text); color: var(--bg);
+           padding: 8px 14px; border-radius: 8px; font-size: 13px; box-shadow: var(--shadow); max-width: calc(100vw - 32px); }
+
   /* 메모 목록 */
   #listpane { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
   .list-head { display: flex; align-items: baseline; gap: 8px; padding: 16px 16px 10px; }
@@ -175,6 +205,10 @@
     #nav .nav-label { display: none; }
     #nav .nav-item { width: auto; white-space: nowrap; }
     .nav-item kbd, .search-box kbd { display: none; }
+    #nav .folder-head, .twisty, .twisty-pad, .nav-item .fname { display: none; }
+    .nav-item .fpath { display: inline; }
+    #nav .nav-item.folder { padding-left: 8px !important; }
+    #path { max-width: 35%; }
     .side-bottom { flex-direction: row; border-top: 0; padding-top: 0; }
     .side-bottom .nav-item { width: auto; }
     main { display: none; }
@@ -230,6 +264,7 @@
   <main>
     <div class="bar">
       <button id="back" class="icon-btn" title="목록"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <span id="path"></span>
       <span id="status"></span>
       <button id="pin" class="icon-btn" title="고정" hidden><svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z"/></svg></button>
       <div class="menu-wrap">
@@ -252,9 +287,12 @@
     </div>
   </main>
 </div>
+<div id="ctx" role="menu" hidden></div>
+<div id="toast" role="status" hidden></div>
 
 <script type="module">
-import { extractTags, plainToMarkdown, filterMemos, tagCounts, buildExport, exportFileName } from "./memo-lib.js";
+import { extractTags, plainToMarkdown, filterMemos, tagCounts, buildExport, exportFileName,
+         buildTree, folderPath, descendantIds, canMoveFolder, deleteImpact } from "./memo-lib.js";
 
 const API = "https://njijkdnpnowcgjbnvdmy.supabase.co/rest/v1/rpc/";
 const KEY = "sb_publishable_hPmG8JdvpcTTJQT5827xCg_2MuGSroE";
@@ -273,6 +311,13 @@ let pending = 0;             // 서버로 가는 중인 저장 수
 let lastSaveFailed = false;
 let editor = null;
 let editorTried = false;
+let folders = [];
+let collapsed = new Set();
+try { collapsed = new Set(JSON.parse(localStorage.getItem("memo_collapsed") || "[]")); } catch {}
+let folderEdit = null;       // { mode: 'new', parent } | { mode: 'rename', id }
+let dragData = null;         // { type: 'memo', ids } | { type: 'folder', id }
+const mobileMq = matchMedia("(max-width: 720px)");
+const isMobile = () => mobileMq.matches;
 
 /* ---------- 서버 ---------- */
 async function rpc(name, body) {
@@ -328,7 +373,8 @@ function lock(msg) {
   token = null;
   sessionStorage.removeItem("memo_token");
   clearTimeout(saveTimer);
-  memos = []; current = null; baseline = null; dirty = false;
+  memos = []; folders = []; current = null; baseline = null; dirty = false;
+  folderEdit = null; closeCtx();
   $("app").hidden = true;
   $("lock").hidden = false;
   $("lock-msg").textContent = msg || "";
@@ -343,8 +389,10 @@ $("logout").addEventListener("click", async () => {
 });
 
 async function openApp() {
-  const [list] = await Promise.all([rpc("memo_list", { p_token: token }), setupEditor()]);
+  const [list, fl] = await Promise.all([
+    rpc("memo_list", { p_token: token }), rpc("memo_folder_list", { p_token: token }), setupEditor()]);
   memos = list;
+  folders = fl || [];
   $("lock").hidden = true;
   $("app").hidden = false;
   render();
@@ -399,8 +447,15 @@ function setContent(md) {
 }
 
 /* ---------- 목록 ---------- */
-const sameView = (a, b) => (typeof a === "object" && typeof b === "object") ? a.tag === b.tag : a === b;
+const viewKey = (v) => typeof v !== "object" ? v : "tag" in v ? "tag:" + v.tag : "folder:" + (v.folder || "none");
+const sameView = (a, b) => viewKey(a) === viewKey(b);
+const isFolderView = (v) => typeof v === "object" && "folder" in v;
 function viewName(v) {
+  if (isFolderView(v)) {
+    if (!v.folder) return "분류 안 됨";
+    const f = folders.find((x) => x.id === v.folder);
+    return f ? f.name : "폴더";
+  }
   if (typeof v === "object") return "#" + v.tag;
   return { all: "전체 메모", pinned: "고정한 메모", trash: "휴지통" }[v];
 }
@@ -423,7 +478,7 @@ const svgPin = '<svg class="pin" viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 
 function navItem(label, v, count, icon) {
   const b = document.createElement("button");
   b.className = "nav-item" + (sameView(view, v) ? " active" : "");
-  b.dataset.view = typeof v === "object" ? "tag:" + v.tag : v;
+  b.dataset.view = viewKey(v);
   b.innerHTML = icon;
   b.append(label);
   if (count != null) { const c = document.createElement("span"); c.className = "count"; c.textContent = count; b.append(c); }
@@ -431,14 +486,26 @@ function navItem(label, v, count, icon) {
   return b;
 }
 
+const svgFolder = '<svg viewBox="0 0 24 24"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>';
+const svgChevron = '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>';
+
 function render() {
-  const live = memos.filter((m) => !m.deleted_at);
+  renderNav();
+  renderList();
+}
+
+function renderNav() {
   const nav = $("nav");
+  // 폴더 이름을 입력하는 중에는 사이드바를 다시 그리지 않는다 (입력칸이 사라지지 않게)
+  if (folderEdit && nav.querySelector("input.folder-name-edit")) return;
+  const scroll = nav.scrollTop;
+  const live = memos.filter((m) => !m.deleted_at);
   nav.innerHTML = "";
   nav.append(
     navItem("전체 메모", "all", live.length, '<svg viewBox="0 0 24 24"><path d="M5 4h10l4 4v12H5z"/><path d="M9 12h6M9 16h6"/></svg>'),
     navItem("고정", "pinned", live.filter((m) => m.pinned).length, '<svg viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z"/></svg>'),
   );
+  renderFolders(nav, live);
   const tags = tagCounts(memos);
   if (tags.length) {
     const l = document.createElement("div"); l.className = "nav-label"; l.textContent = "태그"; nav.append(l);
@@ -447,7 +514,12 @@ function render() {
   const sp = document.createElement("div"); sp.className = "nav-label"; nav.append(sp);
   nav.append(navItem("휴지통", "trash", memos.length - live.length,
     '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>'));
+  nav.scrollTop = scroll;
+  const ed = nav.querySelector("input.folder-name-edit");
+  if (ed) { ed.focus(); ed.select(); }
+}
 
+function renderList() {
   const q = $("search").value;
   const shown = filterMemos(memos, { view, query: q });
   $("view-title").textContent = q.trim() ? `"${q.trim()}" 검색` : viewName(view);
@@ -477,9 +549,293 @@ function render() {
     }
     li.append(row, s, meta);
     li.addEventListener("click", () => select(m.id));
+    if (!m.deleted_at && !isMobile()) {
+      li.draggable = true;
+      li.addEventListener("dragstart", (e) => {
+        dragData = { type: "memo", ids: [m.id] };
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", m.title || "제목 없음");
+      });
+      li.addEventListener("dragend", () => { dragData = null; });
+    }
     list.append(li);
   }
 }
+
+/* ---------- 폴더 ---------- */
+function saveCollapsed() { localStorage.setItem("memo_collapsed", JSON.stringify([...collapsed])); }
+
+function folderEditInput(depth, initial, onCommit) {
+  const input = document.createElement("input");
+  input.className = "folder-name-edit";
+  input.maxLength = 50;
+  input.value = initial;
+  input.placeholder = "폴더 이름";
+  input.style.marginLeft = depth * 14 + "px";
+  input.style.width = `calc(100% - ${depth * 14}px)`;
+  let done = false;
+  const finish = (commit) => {
+    if (done) return;
+    done = true;
+    folderEdit = null;
+    const name = input.value.trim();
+    if (commit && name) onCommit(name); else renderNav();
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    if (e.key === "Enter") { e.preventDefault(); finish(true); }
+    else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener("blur", () => finish(true));
+  return input;
+}
+
+function folderError(err) {
+  const m = err && err.message;
+  toast(m === "too_deep" ? "폴더는 5단계까지만 만들 수 있습니다"
+    : m === "cycle" ? "폴더를 자기 안으로 옮길 수 없습니다"
+    : m === "bad_name" ? "폴더 이름은 1~50자로 해 주세요"
+    : m === "not_found" ? "폴더가 이미 지워졌습니다" : "폴더 저장 실패");
+}
+
+async function saveFolder(id, parentId, name) {
+  try {
+    const f = await rpc("memo_folder_save", { p_token: token, p_id: id, p_parent_id: parentId, p_name: name });
+    const i = folders.findIndex((x) => x.id === f.id);
+    if (i >= 0) folders[i] = f; else folders.push(f);
+    return f;
+  } catch (err) { folderError(err); return null; }
+  finally { render(); updatePath(); }
+}
+
+function renderFolders(nav, live) {
+  const mobile = isMobile();
+  const head = document.createElement("div");
+  head.className = "nav-label folder-head";
+  head.innerHTML = "<span>폴더</span>";
+  const add = document.createElement("button");
+  add.id = "folder-add"; add.title = "새 폴더";
+  add.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
+  add.addEventListener("click", () => startFolderEdit({ mode: "new", parent: null }));
+  head.append(add);
+  // "폴더" 제목에 폴더를 놓으면 맨 위로 옮긴다
+  dropTarget(head, () => dragData && dragData.type === "folder"
+      && (folders.find((f) => f.id === dragData.id) || {}).parent_id != null
+      && canMoveFolder(folders, dragData.id, null),
+    () => moveFolder(dragData.id, null));
+  nav.append(head);
+  if (folderEdit && folderEdit.mode === "new" && !folderEdit.parent)
+    nav.append(folderEditInput(0, "", (name) => saveFolder(null, null, name)));
+
+  const direct = new Map();
+  for (const m of live) if (m.folder_id) direct.set(m.folder_id, (direct.get(m.folder_id) || 0) + 1);
+  const walk = (nodes) => {
+    for (const n of nodes) {
+      const f = n.folder;
+      if (folderEdit && folderEdit.mode === "rename" && folderEdit.id === f.id)
+        nav.append(folderEditInput(n.depth, f.name, (name) => saveFolder(f.id, f.parent_id, name)));
+      else nav.append(folderRow(n, direct.get(f.id) || 0, mobile));
+      const open = mobile || !collapsed.has(f.id);
+      if (folderEdit && folderEdit.mode === "new" && folderEdit.parent === f.id)
+        nav.append(folderEditInput(n.depth + 1, "", (name) => saveFolder(null, f.id, name)));
+      if (open) walk(n.children);
+    }
+  };
+  walk(buildTree(folders));
+
+  const none = navItem("분류 안 됨", { folder: null }, live.filter((m) => !m.folder_id).length,
+    '<svg viewBox="0 0 24 24"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 10h18"/></svg>');
+  dropTarget(none, () => dragData && dragData.type === "memo", () => moveMemos(dragData.ids, null));
+  nav.append(none);
+}
+
+function folderRow(n, count, mobile) {
+  const f = n.folder;
+  const v = { folder: f.id };
+  const row = document.createElement("div");
+  row.className = "nav-item folder" + (sameView(view, v) ? " active" : "");
+  row.dataset.view = viewKey(v);
+  row.tabIndex = 0;
+  row.setAttribute("role", "button");
+  row.style.paddingLeft = 8 + n.depth * 14 + "px";
+  if (n.children.length) {
+    const tw = document.createElement("span");
+    tw.className = "twisty" + (collapsed.has(f.id) ? " closed" : "");
+    tw.innerHTML = svgChevron;
+    tw.title = collapsed.has(f.id) ? "펼치기" : "접기";
+    tw.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (collapsed.has(f.id)) collapsed.delete(f.id); else collapsed.add(f.id);
+      saveCollapsed();
+      renderNav();
+    });
+    row.append(tw);
+  } else {
+    const pad = document.createElement("span"); pad.className = "twisty-pad"; row.append(pad);
+  }
+  row.insertAdjacentHTML("beforeend", svgFolder);
+  const name = document.createElement("span"); name.className = "fname"; name.textContent = f.name;
+  const path = document.createElement("span"); path.className = "fpath"; path.textContent = folderPath(folders, f.id).join(" / ");
+  const c = document.createElement("span"); c.className = "count"; c.textContent = count;
+  row.title = folderPath(folders, f.id).join(" › ");
+  row.append(name, path, c);
+  row.addEventListener("click", () => setView(v));
+  row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setView(v); } });
+  if (!mobile) {
+    row.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      openCtx(e.clientX, e.clientY, [
+        { act: "sub", label: "하위 폴더 만들기", run: () => startFolderEdit({ mode: "new", parent: f.id }) },
+        { act: "rename", label: "이름 바꾸기", run: () => startFolderEdit({ mode: "rename", id: f.id }) },
+        { sep: true },
+        { act: "delete", label: "폴더 삭제", danger: true, run: () => deleteFolder(f.id) },
+      ]);
+    });
+    row.draggable = true;
+    row.addEventListener("dragstart", (e) => {
+      dragData = { type: "folder", id: f.id };
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", f.name);
+    });
+    row.addEventListener("dragend", () => { dragData = null; });
+  }
+  dropTarget(row, () => {
+    if (!dragData) return false;
+    if (dragData.type === "memo") return true;
+    if (dragData.id === f.id) return false;
+    const me = folders.find((x) => x.id === dragData.id);
+    return !!me && me.parent_id !== f.id && canMoveFolder(folders, dragData.id, f.id);
+  }, () => dragData.type === "memo" ? moveMemos(dragData.ids, f.id) : moveFolder(dragData.id, f.id));
+  return row;
+}
+
+function dropTarget(el, ok, run) {
+  el.addEventListener("dragover", (e) => {
+    if (!ok()) { e.dataTransfer.dropEffect = "none"; return; }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    el.classList.add("drop-ok");
+  });
+  el.addEventListener("dragleave", (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("drop-ok"); });
+  el.addEventListener("drop", (e) => {
+    el.classList.remove("drop-ok");
+    if (!ok()) return;
+    e.preventDefault();
+    run();
+    dragData = null;
+  });
+}
+
+function startFolderEdit(edit) {
+  closeCtx();
+  if (edit.mode === "new" && edit.parent && collapsed.delete(edit.parent)) saveCollapsed();
+  folderEdit = edit;
+  $("nav").innerHTML = "";   // 입력칸을 새로 그리도록 강제
+  renderNav();
+}
+
+async function moveFolder(id, parentId) {
+  const f = folders.find((x) => x.id === id);
+  if (!f || f.parent_id === parentId || !canMoveFolder(folders, id, parentId)) return;
+  if (parentId && collapsed.delete(parentId)) saveCollapsed();
+  await saveFolder(id, parentId, f.name);
+}
+
+async function moveMemos(ids, folderId) {
+  ids = ids.filter((id) => { const m = memos.find((x) => x.id === id); return m && (m.folder_id || null) !== folderId; });
+  if (!ids.length) return;
+  try {
+    await rpc("memo_move", { p_token: token, p_ids: ids, p_folder_id: folderId });
+    for (const id of ids) { const m = memos.find((x) => x.id === id); if (m) m.folder_id = folderId; }
+    const f = folderId && folders.find((x) => x.id === folderId);
+    toast(`${ids.length > 1 ? ids.length + "개 메모를" : "메모를"} ${f ? `'${f.name}'(으)로` : "분류 안 됨으로"} 옮겼습니다`);
+  } catch { toast("옮기기 실패"); }
+  render();
+  updatePath();
+}
+
+function deleteMessage(name, impact) {
+  const parts = [];
+  if (impact.folders) parts.push(`하위 폴더 ${impact.folders}개도 함께 삭제되고`);
+  if (impact.memos) parts.push(`안에 있는 메모 ${impact.memos}개는 휴지통으로 갑니다.`);
+  let msg = `폴더 '${name}'를 삭제할까요?`;
+  if (parts.length === 2) msg += ` ${parts[0]}, ${parts[1]}`;
+  else if (impact.folders) msg += ` 하위 폴더 ${impact.folders}개도 함께 삭제됩니다.`;
+  else if (impact.memos) msg += ` ${parts[0]}`;
+  return msg;
+}
+
+async function deleteFolder(id) {
+  const f = folders.find((x) => x.id === id);
+  if (!f) return;
+  if (!confirm(deleteMessage(f.name, deleteImpact(folders, memos, id)))) return;
+  if (!(await leave())) return;   // 열린 메모의 입력을 먼저 저장
+  try {
+    await rpc("memo_folder_delete", { p_token: token, p_id: id });
+  } catch (err) { folderError(err); return; }
+  const gone = descendantIds(folders, id);
+  const now = new Date().toISOString();
+  const closeOpen = current && gone.has(current.folder_id);
+  for (const m of memos) {
+    if (!gone.has(m.folder_id)) continue;
+    if (!m.deleted_at) { m.deleted_at = now; m.pinned = false; }
+    m.folder_id = null;
+  }
+  folders = folders.filter((x) => !gone.has(x.id));
+  for (const g of gone) collapsed.delete(g);
+  saveCollapsed();
+  if (isFolderView(view) && view.folder && gone.has(view.folder)) view = "all";
+  if (closeOpen) showEditor(null); else render();
+  updatePath();
+}
+
+function updatePath() {
+  $("path").textContent = current && current.folder_id ? folderPath(folders, current.folder_id).join(" › ") : "";
+}
+
+/* ---------- 공용 우클릭 메뉴 · 알림 ---------- */
+function openCtx(x, y, items) {
+  const ctx = $("ctx");
+  ctx.innerHTML = "";
+  for (const it of items) {
+    if (it.sep) { ctx.append(document.createElement("hr")); continue; }
+    if (it.title) { const t = document.createElement("div"); t.className = "ctx-title"; t.textContent = it.title; ctx.append(t); continue; }
+    const b = document.createElement("button");
+    b.dataset.act = it.act;
+    b.setAttribute("role", "menuitem");
+    if (it.danger) b.className = "danger";
+    b.textContent = it.label;
+    b.addEventListener("click", () => { closeCtx(); it.run(); });
+    ctx.append(b);
+  }
+  ctx.hidden = false;
+  const w = ctx.offsetWidth, h = ctx.offsetHeight;
+  ctx.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + "px";
+  ctx.style.top = Math.max(4, y + h > innerHeight - 4 ? y - h : y) + "px";
+  const first = ctx.querySelector("button");
+  if (first) first.focus({ preventScroll: true });
+}
+function closeCtx() { $("ctx").hidden = true; }
+document.addEventListener("mousedown", (e) => { if (!$("ctx").hidden && !$("ctx").contains(e.target)) closeCtx(); }, true);
+document.addEventListener("scroll", closeCtx, true);
+window.addEventListener("resize", closeCtx);
+window.addEventListener("blur", closeCtx);
+$("ctx").addEventListener("keydown", (e) => {
+  const bs = [...$("ctx").querySelectorAll("button")];
+  const i = bs.indexOf(document.activeElement);
+  if (e.key === "ArrowDown") { e.preventDefault(); bs[(i + 1) % bs.length].focus(); }
+  if (e.key === "ArrowUp") { e.preventDefault(); bs[(i - 1 + bs.length) % bs.length].focus(); }
+});
+
+let toastTimer = null;
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+}
+mobileMq.addEventListener("change", () => { if ($("app").hidden) return; renderNav(); });
 
 async function setView(v) {
   if (!(await leave())) return;
@@ -514,6 +870,7 @@ function showEditor(m) {
   $("restore").hidden = !trashed;
   $("purge").hidden = !trashed;
   $("status").textContent = !has ? "" : trashed ? "휴지통" : "저장됨 · " + fmt(m.updated_at);
+  updatePath();
   if (has) {
     $("pin").classList.toggle("on", !!m.pinned);
     $("pin").title = m.pinned ? "고정 해제" : "고정";
@@ -537,9 +894,10 @@ async function select(id) {
 async function newMemo() {
   if (!(await leave())) return;
   try {
-    const m = await rpc("memo_save", { p_token: token, p_id: null, p_title: "", p_content: "" });
+    const folderId = isFolderView(view) ? view.folder : null;
+    const m = await rpc("memo_create", { p_token: token, p_folder_id: folderId });
     memos.unshift(m);
-    if (view === "trash" || typeof view === "object") view = "all";
+    if (!isFolderView(view) && view !== "all") view = "all";
     $("search").value = "";
     showEditor(m);
     $("title").focus();
@@ -682,6 +1040,7 @@ $("back").addEventListener("click", async () => { if (await leave()) showEditor(
 
 window.addEventListener("keydown", (e) => {
   if ($("app").hidden) return;
+  if (e.key === "Escape" && !$("ctx").hidden) { e.preventDefault(); e.stopPropagation(); closeCtx(); return; }
   const mod = e.ctrlKey || e.metaKey;
   const k = e.key.toLowerCase();
   if (mod && k === "s") { e.preventDefault(); flush(); }
@@ -694,7 +1053,7 @@ window.addEventListener("beforeunload", (e) => {
 document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
 
 /* ---------- 시작 ---------- */
-window.__memo = { editor: null, currentId: () => current && current.id };
+window.__memo = { editor: null, currentId: () => current && current.id, folders: () => folders };
 if (token) openApp().catch(() => lock()); else $("pw").focus();
 </script>
 </body>

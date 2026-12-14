@@ -29,6 +29,12 @@ before(async () => {
 });
 
 after(async () => {
+  // [TEST] 폴더 정리 (안의 메모는 휴지통으로 간 뒤 아래에서 지워짐)
+  try {
+    for (const f of await rpc("memo_folder_list", T)) if (f.name.startsWith("[TEST]")) {
+      try { await rpc("memo_folder_delete", { ...T, p_id: f.id }); } catch {}
+    }
+  } catch {}
   for (const id of created) {
     try { await rpc("memo_trash", { ...T, p_id: id }); } catch {}
     try { await rpc("memo_delete", { ...T, p_id: id }); } catch {}
@@ -352,5 +358,141 @@ test("editor files come from this site, not a third-party CDN", async () => {
   assert.ok(urls.length >= 4, JSON.stringify(urls));
   for (const u of urls) assert.ok(u.startsWith(base), u);
   assert.ok(await page.evaluate(() => !!window.__memo.editor));
+  await page.context().close();
+});
+
+/* ---------- v3 Task 3: 폴더 트리 ---------- */
+
+const folderRow = (id) => `#nav [data-view="folder:${id}"]`;
+async function mkFolder(name, parent = null) {
+  return rpc("memo_folder_save", { ...T, p_id: null, p_parent_id: parent, p_name: name });
+}
+async function folderByName(page, name) {
+  return page.evaluate((n) => window.__memo.folders().find((f) => f.name === n), name);
+}
+async function memoIn(title, folderId, content = "x") {
+  const m = await rpc("memo_create", { ...T, p_folder_id: folderId });
+  created.push(m.id);
+  return rpc("memo_save", { ...T, p_id: m.id, p_title: title, p_content: content });
+}
+
+test("create, rename and nest folders from the sidebar", async () => {
+  const page = await openApp();
+  await page.click("#folder-add");
+  await page.fill("input.folder-name-edit", "[TEST] 공부");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.__memo.folders().some((f) => f.name === "[TEST] 공부"));
+  const a = await folderByName(page, "[TEST] 공부");
+  await page.click(folderRow(a.id), { button: "right" });
+  await page.click('#ctx [data-act="sub"]');
+  await page.fill("input.folder-name-edit", "[TEST] 리액트");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.__memo.folders().some((f) => f.name === "[TEST] 리액트"));
+  const b = await folderByName(page, "[TEST] 리액트");
+  assert.equal(b.parent_id, a.id);
+  await page.waitForSelector(folderRow(b.id));
+  const dbList = await rpc("memo_folder_list", T);
+  assert.equal(dbList.find((f) => f.id === b.id).parent_id, a.id);
+  await page.click(folderRow(b.id), { button: "right" });
+  await page.click('#ctx [data-act="rename"]');
+  await page.fill("input.folder-name-edit", "[TEST] 리액트 훅");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.__memo.folders().some((f) => f.name === "[TEST] 리액트 훅"));
+  assert.ok((await rpc("memo_folder_list", T)).some((f) => f.id === b.id && f.name === "[TEST] 리액트 훅"));
+  await page.context().close();
+});
+
+test("new memo goes into the viewed folder and shows its path", async () => {
+  const f = await mkFolder("[TEST] 새메모폴더");
+  const page = await openApp();
+  await page.click(folderRow(f.id));
+  await page.click("#new");
+  await page.waitForSelector("#doc:not([hidden])");
+  const id = await page.evaluate(() => window.__memo.currentId());
+  await page.fill("#title", "[TEST] 폴더 안 새 메모");
+  await sleep(1500);
+  const m = await getMemo(id);
+  assert.equal(m.folder_id, f.id);
+  assert.match(await page.textContent("#path"), /\[TEST\] 새메모폴더/);
+  await page.context().close();
+});
+
+test("drag a memo into a folder and back to unfiled", async () => {
+  const f = await mkFolder("[TEST] 끌기");
+  const m = await makeMemo("[TEST] 끌 메모", "x");
+  const page = await openApp();
+  await page.dragAndDrop(`#list [data-id="${m.id}"]`, folderRow(f.id));
+  await sleep(800);
+  assert.equal((await getMemo(m.id)).folder_id, f.id);
+  await page.click(folderRow(f.id));
+  await page.dragAndDrop(`#list [data-id="${m.id}"]`, '#nav [data-view="folder:none"]');
+  await sleep(800);
+  assert.equal((await getMemo(m.id)).folder_id, null);
+  await page.context().close();
+});
+
+test("dragging a folder into its own child is refused", async () => {
+  const a = await mkFolder("[TEST] 부모");
+  const b = await mkFolder("[TEST] 자식", a.id);
+  const c = await mkFolder("[TEST] 다른");
+  const page = await openApp();
+  await page.dragAndDrop(folderRow(a.id), folderRow(b.id));
+  await sleep(800);
+  assert.equal((await rpc("memo_folder_list", T)).find((f) => f.id === a.id).parent_id, null);
+  await page.dragAndDrop(folderRow(c.id), folderRow(a.id));
+  await sleep(800);
+  assert.equal((await rpc("memo_folder_list", T)).find((f) => f.id === c.id).parent_id, a.id);
+  await page.context().close();
+});
+
+test("deleting a folder warns, removes subfolders and trashes memos", async () => {
+  const a = await mkFolder("[TEST] 지울폴더");
+  const b = await mkFolder("[TEST] 지울하위", a.id);
+  const m1 = await memoIn("[TEST] 폴더메모1", a.id);
+  const m2 = await memoIn("[TEST] 폴더메모2", b.id);
+  const page = await openApp();
+  let msg = "";
+  page.once("dialog", (d) => { msg = d.message(); d.accept(); });
+  await page.click(folderRow(a.id), { button: "right" });
+  await page.click('#ctx [data-act="delete"]');
+  await page.waitForSelector(folderRow(a.id), { state: "detached" });
+  assert.equal(msg, "폴더 '[TEST] 지울폴더'를 삭제할까요? 하위 폴더 1개도 함께 삭제되고, 안에 있는 메모 2개는 휴지통으로 갑니다.");
+  assert.ok((await getMemo(m1.id)).deleted_at);
+  assert.ok((await getMemo(m2.id)).deleted_at);
+  assert.ok(!(await rpc("memo_folder_list", T)).some((f) => f.id === b.id));
+  await page.context().close();
+});
+
+test("deleting the folder of the open memo saves typed text first", async () => {
+  const a = await mkFolder("[TEST] 열린폴더");
+  const m = await memoIn("[TEST] 열린 메모", a.id, "처음");
+  const page = await openApp();
+  await page.click(folderRow(a.id));
+  await page.click(`#list [data-id="${m.id}"]`);
+  await page.click(editorBody);
+  await page.keyboard.press("End");
+  await page.keyboard.insertText(" 추가");
+  page.once("dialog", (d) => d.accept());
+  await page.click(folderRow(a.id), { button: "right" });
+  await page.click('#ctx [data-act="delete"]');
+  await page.waitForSelector(folderRow(a.id), { state: "detached" });
+  await page.waitForSelector("#doc", { state: "hidden" });
+  const after = await getMemo(m.id);
+  assert.equal(after.content, "처음 추가");
+  assert.ok(after.deleted_at);
+  await page.context().close();
+});
+
+test("collapsed folders stay collapsed after reload", async () => {
+  const a = await mkFolder("[TEST] 접기");
+  const b = await mkFolder("[TEST] 접힌자식", a.id);
+  const page = await openApp();
+  await page.waitForSelector(folderRow(b.id));
+  await page.click(`${folderRow(a.id)} .twisty`);
+  await page.waitForSelector(folderRow(b.id), { state: "detached" });
+  await page.reload();
+  await page.waitForSelector("#app:not([hidden])");
+  await page.waitForSelector(folderRow(a.id));
+  assert.equal(await page.$(folderRow(b.id)), null);
   await page.context().close();
 });
