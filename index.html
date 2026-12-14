@@ -4,8 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>ㄴㅌ</title>
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<title>메모</title>
 <!-- 편집기 파일은 화면을 막지 않게 받고, 비밀번호를 치는 동안 미리 불러온다 -->
 <link rel="stylesheet" href="vendor/toastui-editor-3.2.3/toastui-editor.min.css" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="vendor/toastui-editor-3.2.3/theme/toastui-editor-dark.min.css" media="print" onload="this.media='all'">
@@ -63,7 +62,6 @@
                display: grid; place-items: center; margin-bottom: 16px; }
   .lock-icon svg { width: 20px; height: 20px; }
   .logo-text { font-weight: 800; letter-spacing: .02em; }
-  #lock h1.logo-text { font-size: 28px; margin-bottom: 6px; }
   .brand.logo-text { font-size: 17px; padding-left: 10px; }
   #drop-link { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 14px; padding: 9px;
                border-top: 1px solid var(--line); color: var(--text-2); font-size: 13px; text-decoration: none; }
@@ -202,7 +200,8 @@
 
 <section id="lock">
   <form id="lock-form" autocomplete="off">
-    <h1 class="logo-text">ㄴㅌ</h1>
+    <div class="lock-icon"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
+    <h1>메모</h1>
     <p class="sub">비밀번호를 입력하면 열립니다</p>
     <input id="pw" type="password" placeholder="비밀번호" autofocus>
     <button id="pw-btn" type="submit">열기</button>

@@ -35,11 +35,11 @@ async function open() {
   return page;
 }
 
-test("lock screen links to file transfer and shows the text logo", async () => {
+test("lock screen links to file transfer", async () => {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await page.goto(base);
-  assert.equal((await page.textContent("#lock h1")).trim(), "ㄴㅌ");
+  assert.ok(await page.isVisible("#drop-link"));
   await page.click("#drop-link");
   await page.waitForSelector("#tabs .tab");
   assert.match(page.url(), /drop\.html$/);
