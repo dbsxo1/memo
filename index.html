@@ -61,6 +61,11 @@
   .lock-icon { width: 40px; height: 40px; border-radius: 10px; background: var(--active); color: var(--accent);
                display: grid; place-items: center; margin-bottom: 16px; }
   .lock-icon svg { width: 20px; height: 20px; }
+  .logo-text { font-weight: 800; letter-spacing: .02em; }
+  .brand.logo-text { font-size: 17px; padding-left: 10px; }
+  #drop-link { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 14px; padding: 9px;
+               border-top: 1px solid var(--line); color: var(--text-2); font-size: 13px; text-decoration: none; }
+  #drop-link:hover { color: var(--accent); }
   #lock h1 { font-size: 18px; font-weight: 650; margin: 0 0 4px; letter-spacing: -.01em; }
   #lock .sub { color: var(--muted); margin: 0 0 20px; font-size: 13px; }
   #pw { width: 100%; padding: 10px 12px; font-size: 15px; border: 1px solid var(--line-strong);
@@ -251,12 +256,13 @@
     <input id="pw" type="password" placeholder="비밀번호" autofocus>
     <button id="pw-btn" type="submit">열기</button>
     <p id="lock-msg"></p>
+    <a id="drop-link" href="drop.html"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>파일 전송</a>
   </form>
 </section>
 
 <div id="app" hidden>
   <aside id="side">
-    <div class="brand"><span class="dot">M</span>메모</div>
+    <div class="brand logo-text">ㄴㅌ</div>
     <div class="search-box">
       <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="search" type="search" placeholder="검색" autocomplete="off">
