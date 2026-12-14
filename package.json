@@ -2,6 +2,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/lib.test.mjs"
+    "test": "node --test --test-concurrency=1 tests/lib.test.mjs tests/db.test.mjs tests/e2e.mjs"
   }
 }
