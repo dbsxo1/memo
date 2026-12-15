@@ -754,7 +754,7 @@ function folderRow(n, count, mobile) {
   }
   row.insertAdjacentHTML("beforeend", svgFolder);
   const name = document.createElement("span"); name.className = "fname"; name.textContent = f.name;
-  const path = document.createElement("span"); path.className = "fpath"; path.textContent = folderPath(folders, f.id).join(" / ");
+  const path = document.createElement("span"); path.className = "fpath"; path.textContent = folderPath(folders, f.id).join(" › ");
   const c = document.createElement("span"); c.className = "count"; c.textContent = count;
   row.title = folderPath(folders, f.id).join(" › ");
   row.append(name, path, c);
@@ -850,7 +850,8 @@ async function deleteFolder(id) {
   const f = folders.find((x) => x.id === id);
   if (!f) return;
   if (!confirm(deleteMessage(f.name, deleteImpact(folders, memos, id)))) return;
-  if (!(await leave())) return;   // 열린 메모의 입력을 먼저 저장
+  // 열린 메모가 지울 폴더 안에 있을 때만 입력을 먼저 저장한다 (다른 빈 메모는 건드리지 않음)
+  if (current && descendantIds(folders, id).has(current.folder_id) && !(await leave())) return;
   try {
     await rpc("memo_folder_delete", { p_token: token, p_id: id });
   } catch (err) { folderError(err); return; }
@@ -1182,6 +1183,7 @@ function flush() {
         try {
           const folderId = folders.some((f) => f.id === target.folder_id) ? target.folder_id : null;
           const n = await rpc("memo_create", { p_token: token, p_folder_id: folderId });
+          target.id = n.id;   // 다음 저장이 실패해도 다시 만들지 않고 이 새 메모에 저장한다
           const m = await rpc("memo_save", { p_token: token, p_id: n.id, p_title: title, p_content: content });
           Object.assign(target, m, { pinned: false, deleted_at: null });
           lastSaveFailed = false;
@@ -1269,6 +1271,7 @@ $("del").addEventListener("click", async () => {
   if (!current) return;
   if (!(await leave())) return;
   const target = current;
+  if (!target) return;   // 빈 메모였으면 떠나면서 이미 지워졌다
   try {
     const m = await rpc("memo_trash", { p_token: token, p_id: target.id });
     await replaceMemo(m);

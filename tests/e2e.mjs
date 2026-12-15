@@ -790,7 +790,7 @@ test("a draft whose memo was cleaned up is saved as a new memo", async () => {
   const m = await until(async () => (await rpc("memo_list", T)).find((x) => x.title === draft.title && x.content === draft.content));
   assert.ok(m);
   created.push(m.id);
-  assert.equal(await page.inputValue("#title"), draft.title);
+  await page.waitForFunction((t) => document.getElementById("title").value === t, draft.title);
   await page.context().close();
 });
 
@@ -843,5 +843,67 @@ test("moving the open memo while its save is in flight keeps the new folder", as
   const m = await getMemo(a.id);
   assert.equal(m.folder_id, f.id);
   assert.equal(m.content, "처음 추가");
+  await page.context().close();
+});
+
+/* ---------- 작은 손질 ---------- */
+test("trashing an empty memo from the more menu shows no error", async () => {
+  const page = await openApp();
+  await page.click("#new");
+  await page.waitForSelector("#doc:not([hidden])");
+  const id = await page.evaluate(() => window.__memo.currentId());
+  await page.click("#more");
+  await page.click("#del");
+  await page.waitForSelector("#doc", { state: "hidden" });
+  assert.doesNotMatch(await page.textContent("#status"), /실패/);
+  assert.equal(await until(async () => (await getMemo(id)) === undefined), true);
+  await page.context().close();
+});
+
+test("deleting another folder keeps the open empty memo", async () => {
+  const f = await mkFolder("[TEST] 남의폴더");
+  const page = await openApp();
+  await page.click("#new");
+  await page.waitForSelector("#doc:not([hidden])");
+  const id = await page.evaluate(() => window.__memo.currentId());
+  created.push(id);
+  page.once("dialog", (d) => d.accept());
+  await page.click(folderRow(f.id), { button: "right" });
+  await page.click('#ctx [data-act="delete"]');
+  await page.waitForSelector(folderRow(f.id), { state: "detached" });
+  assert.equal(await page.evaluate(() => window.__memo.currentId()), id);
+  assert.ok(await getMemo(id));
+  await page.context().close();
+});
+
+test("phone folder chips use › between folder names", async () => {
+  const a = await mkFolder("[TEST] 폰부모");
+  const b = await mkFolder("[TEST] 폰자식", a.id);
+  const page = await openApp({ ctx: { viewport: { width: 390, height: 760 } } });
+  assert.equal((await page.textContent(`${folderRow(b.id)} .fpath`)).trim(), "[TEST] 폰부모 › [TEST] 폰자식");
+  await page.context().close();
+});
+
+test("a failed recovery save does not pile up new memos", async () => {
+  const m = await makeMemo("[TEST] 복구 한 번", "처음");
+  let failed = false;
+  const page = await openApp({ route: (p) => p.route("**/rpc/memo_save", async (r) => {
+    const body = JSON.parse(r.request().postData());
+    if (body.p_id !== m.id && !failed) { failed = true; return r.fulfill({ status: 500, body: '{"message":"boom"}' }); }
+    return r.continue();
+  }) });
+  await page.click(li(m.id));
+  await page.waitForSelector(editorBody);
+  await rpc("memo_trash", { ...T, p_id: m.id });
+  await rpc("memo_delete", { ...T, p_id: m.id });
+  await page.click(editorBody);
+  await page.keyboard.press("End");
+  await page.keyboard.insertText(" 추가");
+  const again = await until(async () => (await rpc("memo_list", T)).find((x) => x.title === "[TEST] 복구 한 번" && x.content === "처음 추가"), 12000);
+  assert.ok(again);
+  created.push(again.id);
+  await sleep(1000);
+  const list = await rpc("memo_list", T);
+  assert.equal(list.filter((x) => !x.title && !x.content && x.created_at > m.created_at).length, 0);
   await page.context().close();
 });
