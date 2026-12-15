@@ -616,7 +616,12 @@ test("trash context menu restores and purges", async () => {
   await page.context().close();
 });
 
-test("empty trash button", async () => {
+test("empty trash button", async (t) => {
+  // 실제 휴지통에 내 메모가 있으면 영구 삭제하지 않도록 건너뛴다
+  if ((await rpc("memo_list", T)).some((m) => m.deleted_at && !(m.title || "").startsWith("[TEST]"))) {
+    t.skip("real memos are in the trash");
+    return;
+  }
   const a = await makeMemo("[TEST] 비울1", "x");
   await rpc("memo_trash", { ...T, p_id: a.id });
   const page = await openApp();
